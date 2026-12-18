@@ -73,6 +73,7 @@ model User {
   submittedOnboardingCases OnboardingCase[] @relation("OnboardingSubmitter")
   assignedOnboardingCases OnboardingCase[] @relation("OnboardingAssignee")
   uploadedFiles          StoredFile[]
+  uploadedDocumentAttachments DocumentAttachment[] @relation("DocumentUploader")
   verifiedVehicles       VehicleCompliance[]
   uploadedPods           IndentPod[]
   verifiedPods           IndentPod[] @relation("PodVerifier")
@@ -303,14 +304,18 @@ model StoredFile {
   fileName        String?
   mimeType        String?
   sizeBytes       Int?
-  storageProvider String  @default("s3")
+  storageProvider String  @default("local") // local | s3 | uploadcare
   storageBucket   String?
-  storageKey      String // object key in bucket
-  url             String // public or signed URL pattern
+  storageKey      String // object key in bucket or Uploadcare UUID
+  url             String // public CDN or signed URL
+  /// Uploadcare file UUID (unique when provider is uploadcare)
+  fileUuid        String? @unique
 
   uploadedById String?
   uploadedBy   User? @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
   createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  deletedAt    DateTime?
 
   attachments DocumentAttachment[]
   podFrontFiles IndentPod[] @relation("PodFrontFile")
@@ -336,7 +341,12 @@ model DocumentAttachment {
   documentType String // GST_CERT | PAN | RC | INSURANCE | POD | EWAY_BILL | LR | OTHER
   title        String?
 
+  uploadedById String?
+  uploadedBy   User? @relation("DocumentUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
+
   createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  deletedAt DateTime?
 
   @@index([entityType, entityId])
   @@index([fileId])

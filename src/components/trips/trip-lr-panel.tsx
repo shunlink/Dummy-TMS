@@ -12,14 +12,20 @@ import { formatDate } from "@/lib/utils";
 export default function TripLrPanel({
   tripId,
   lrUrl,
+  previewUrl,
+  downloadUrl,
   generatedAt,
   canRegenerate,
 }: {
   tripId: string;
   lrUrl: string | null;
+  previewUrl?: string | null;
+  downloadUrl?: string | null;
   generatedAt: Date | string | null;
   canRegenerate: boolean;
 }) {
+  const viewHref = previewUrl ?? lrUrl;
+  const saveHref = downloadUrl ?? lrUrl;
   const toast = useToast();
   const router = useRouter();
   const [loading, setLoading] = useState(false);
@@ -48,22 +54,29 @@ export default function TripLrPanel({
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
-        {lrUrl ? (
+        {viewHref ? (
           <>
             <p className="text-slate-600">
               System-generated consignment note (4 copies: Shipper, Consignee, Driver, Accounts).
               {generatedAt ? ` Generated ${formatDate(generatedAt)}.` : ""}
             </p>
             <div className="flex flex-wrap gap-2">
-              <a href={lrUrl} target="_blank" rel="noreferrer">
+              <a href={viewHref} target="_blank" rel="noreferrer">
                 <Button
                   type="button"
                   size="sm"
                   className="bg-slate-900 text-white hover:bg-slate-800"
                 >
-                  View / Download PDF
+                  Preview PDF
                 </Button>
               </a>
+              {saveHref && (
+                <a href={saveHref} target="_blank" rel="noreferrer">
+                  <Button type="button" size="sm" variant="outline">
+                    Download
+                  </Button>
+                </a>
+              )}
               {canRegenerate && (
                 <Button type="button" size="sm" variant="outline" disabled={loading} onClick={() => void regenerate()}>
                   {loading ? "Regenerating…" : "Regenerate from indent"}

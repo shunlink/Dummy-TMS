@@ -7,6 +7,10 @@ import { Button } from "@/components/ui/button";
 
 import { readJsonBody, reportApiFailure } from "@/lib/api-client";
 import { useToast } from "@/components/toast";
+import {
+  DocumentUploader,
+  useDocumentUploadAvailable,
+} from "@/components/documents/document-uploader";
 
 type Doc = { id: string; type: string; url: string; name: string | null };
 
@@ -71,6 +75,7 @@ export default function OnboardingDocuments({
 }) {
   const toast = useToast();
   const router = useRouter();
+  const uploadcareEnabled = useDocumentUploadAvailable();
   const fileRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const [busyType, setBusyType] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -238,30 +243,69 @@ export default function OnboardingDocuments({
 
               {!readOnly && (
                 <>
-                  <input
-                    ref={(el) => {
-                      fileRefs.current[cfg.type] = el;
-                    }}
-                    type="file"
-                    className="hidden"
-                    accept=".pdf,.jpg,.jpeg,.png,.webp"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) upload(cfg.type, file);
-                      e.target.value = "";
-                    }}
-                  />
-                  <Button
-                    type="button"
-                    variant="default"
-                    size="sm"
-                    className={ONBOARDING_UPLOAD_BTN}
-                    disabled={isBusy || hasFile}
-                    onClick={() => fileRefs.current[cfg.type]?.click()}
-                  >
-                    <Upload className="h-3.5 w-3.5 mr-2" />
-                    {isBusy ? "Uploading..." : "Upload file"}
-                  </Button>
+                  {uploadcareEnabled ? (
+                    <DocumentUploader
+                      documentType={cfg.type}
+                      registerUrl={endpoint}
+                      entityType={endpoint ? undefined : ownerType}
+                      entityId={endpoint ? undefined : ownerId}
+                      replaceExisting={
+                        ownerType === "driver" ||
+                        ownerType === "client" ||
+                        ownerType === "vendor" ||
+                        ownerType === "vehicle"
+                      }
+                      disabled={isBusy || hasFile}
+                      className="mt-1"
+                      onError={(msg) => {
+                        setError(msg);
+                        toast.push({ title: msg, variant: "error" });
+                      }}
+                      onRegistered={async (doc) => {
+                        if (onDocumentsChange) {
+                          const next = [
+                            ...documents.filter((d) => d.type !== cfg.type),
+                            {
+                              id: doc.id,
+                              type: cfg.type,
+                              url: doc.url,
+                              name: doc.name,
+                            },
+                          ];
+                          onDocumentsChange(next);
+                        }
+                        toast.push({ title: "Document uploaded", variant: "success" });
+                        router.refresh();
+                      }}
+                    />
+                  ) : (
+                    <>
+                      <input
+                        ref={(el) => {
+                          fileRefs.current[cfg.type] = el;
+                        }}
+                        type="file"
+                        className="hidden"
+                        accept=".pdf,.jpg,.jpeg,.png,.webp"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) upload(cfg.type, file);
+                          e.target.value = "";
+                        }}
+                      />
+                      <Button
+                        type="button"
+                        variant="default"
+                        size="sm"
+                        className={ONBOARDING_UPLOAD_BTN}
+                        disabled={isBusy || hasFile}
+                        onClick={() => fileRefs.current[cfg.type]?.click()}
+                      >
+                        <Upload className="h-3.5 w-3.5 mr-2" />
+                        {isBusy ? "Uploading..." : "Upload file"}
+                      </Button>
+                    </>
+                  )}
                 </>
               )}
               {readOnly && !hasFile && (

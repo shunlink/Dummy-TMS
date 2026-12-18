@@ -102,10 +102,17 @@ vi.mock("../prisma", () => ({
   },
 }));
 
-vi.mock("../storage", () => ({
-  putObject: vi.fn(),
-  removeObject: vi.fn(),
+vi.mock("./server-document-storage.service", () => ({
+  storeServerDocument: vi.fn(),
 }));
+
+vi.mock("./document.service", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./document.service")>();
+  return {
+    ...actual,
+    deleteDocument: vi.fn(),
+  };
+});
 
 vi.mock("../pdf/render-html-to-pdf", () => ({
   renderHtmlToPdf: vi.fn(),
@@ -116,7 +123,7 @@ vi.mock("../audit", () => ({
 }));
 
 import { prisma } from "../prisma";
-import { putObject } from "../storage";
+import { storeServerDocument } from "./server-document-storage.service";
 import { renderHtmlToPdf } from "../pdf/render-html-to-pdf";
 
 describe("loadTripLrSnapshot", () => {
@@ -199,13 +206,10 @@ describe("generateTripLrPdf", () => {
 
     const result = await generateTripLrPdf("trip-1");
 
-    expect(result).toEqual({
-      ok: true,
-      url: "https://storage/lr.pdf",
-      generatedAt: createdAt,
-      fileId: "f1",
-    });
+    expect(result.ok).toBe(true);
+    expect(result.fileId).toBe("f1");
+    expect(result.previewUrl).toContain("/api/documents/att-1/file");
     expect(renderHtmlToPdf).not.toHaveBeenCalled();
-    expect(putObject).not.toHaveBeenCalled();
+    expect(storeServerDocument).not.toHaveBeenCalled();
   });
 });

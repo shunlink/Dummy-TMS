@@ -167,6 +167,8 @@ export default async function TripDetailPage({
       <TripLrPanel
         tripId={trip.id}
         lrUrl={lrDoc.ok ? lrDoc.url ?? null : null}
+        previewUrl={lrDoc.ok ? lrDoc.previewUrl ?? null : null}
+        downloadUrl={lrDoc.ok ? lrDoc.downloadUrl ?? null : null}
         generatedAt={lrDoc.ok ? lrDoc.generatedAt ?? null : null}
         canRegenerate={canEditTrip}
       />

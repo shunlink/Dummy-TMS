@@ -1,5 +1,6 @@
 import {
   requireAuth,
+  badRequest,
   forbidden,
   notFound,
   unauthorized,
@@ -9,7 +10,12 @@ import {
   ensureTripDriverId,
   resolveDriverAccessibleTrip,
 } from "@/lib/services/driver.service";
-import { uploadTripPodFromMultipart } from "@/lib/services/trip-pod-document-upload.service";
+import {
+  uploadTripPodFromMultipart,
+  uploadTripPodFromUploadcare,
+} from "@/lib/services/trip-pod-document-upload.service";
+import { podUploadcareBodySchema } from "@/lib/document-api";
+import { isUploadcareConfigured } from "@/lib/storage/config";
 
 export const runtime = "nodejs";
 
@@ -38,6 +44,18 @@ export async function POST(req: Request, { params }: { params: { tripId: string 
     if (!trip) return notFound("Trip not found");
 
     await ensureTripDriverId(trip.id, auth.user.driverId);
+
+    const contentType = req.headers.get("content-type") ?? "";
+    if (contentType.includes("application/json")) {
+      if (!isUploadcareConfigured()) {
+        return badRequest("Uploadcare is not configured — use multipart upload");
+      }
+      const parsed = podUploadcareBodySchema.safeParse(await req.json());
+      if (!parsed.success) {
+        return badRequest(parsed.error.issues[0]?.message ?? "Invalid request body");
+      }
+      return uploadTripPodFromUploadcare(trip, auth.user, parsed.data);
+    }
 
     const formData = await req.formData();
     return await uploadTripPodFromMultipart(trip, auth.user, formData);

@@ -2,7 +2,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { APP_NAME } from "../app-brand";
 import { prisma } from "../prisma";
-import { putObject, removeObject } from "../storage";
+import { deleteDocument } from "./document.service";
+import { storeServerDocument } from "./server-document-storage.service";
+import { documentFileUrls } from "../document-urls";
 import { getCompanyProfile, type CompanyProfile } from "../company";
 import { formatINR, formatDate } from "../utils";
 import { renderHtmlToPdf } from "../pdf/render-html-to-pdf";
@@ -65,6 +67,9 @@ export type TripLrSnapshot = {
 export type TripLrPdfResult = {
   ok: boolean;
   url?: string;
+  previewUrl?: string;
+  downloadUrl?: string;
+  attachmentId?: string;
   generatedAt?: Date;
   error?: string;
   fileId?: string;
@@ -611,7 +616,15 @@ export function buildLrHtml(
 
 export async function findTripLrAttachment(tripId: string) {
   return prisma.documentAttachment.findFirst({
-    where: { entityType: "TRIP", entityId: tripId, documentType: "LR" },
+    where: {
+      documentType: "LR",
+      deletedAt: null,
+      file: { deletedAt: null },
+      OR: [
+        { entityType: "LR", entityId: tripId },
+        { entityType: "TRIP", entityId: tripId },
+      ],
+    },
     orderBy: { createdAt: "desc" },
     include: { file: true },
   });
@@ -622,9 +635,13 @@ export async function getTripLrDocument(tripId: string): Promise<TripLrPdfResult
   if (!att?.file?.url) {
     return { ok: false, error: "LR document not found" };
   }
+  const urls = documentFileUrls(att.id);
   return {
     ok: true,
-    url: att.file.url,
+    url: urls.previewUrl,
+    previewUrl: urls.previewUrl,
+    downloadUrl: urls.downloadUrl,
+    attachmentId: att.id,
     generatedAt: att.createdAt,
     fileId: att.file.id,
   };
@@ -632,15 +649,18 @@ export async function getTripLrDocument(tripId: string): Promise<TripLrPdfResult
 
 async function removeExistingLrDocuments(tripId: string) {
   const existing = await prisma.documentAttachment.findMany({
-    where: { entityType: "TRIP", entityId: tripId, documentType: "LR" },
-    include: { file: true },
+    where: {
+      documentType: "LR",
+      deletedAt: null,
+      OR: [
+        { entityType: "LR", entityId: tripId },
+        { entityType: "TRIP", entityId: tripId },
+      ],
+    },
+    select: { id: true },
   });
   for (const att of existing) {
-    if (att.file?.url) await removeObject(att.file.url).catch(() => {});
-    await prisma.documentAttachment.delete({ where: { id: att.id } });
-    if (att.fileId) {
-      await prisma.storedFile.delete({ where: { id: att.fileId } }).catch(() => {});
-    }
+    await deleteDocument(att.id);
   }
 }
 
@@ -651,9 +671,13 @@ export async function generateTripLrPdf(
 ): Promise<TripLrPdfResult> {
   const existing = await findTripLrAttachment(tripId);
   if (existing?.file?.url && !opts?.forceRegenerate) {
+    const urls = documentFileUrls(existing.id);
     return {
       ok: true,
-      url: existing.file.url,
+      url: urls.previewUrl,
+      previewUrl: urls.previewUrl,
+      downloadUrl: urls.downloadUrl,
+      attachmentId: existing.id,
       generatedAt: existing.createdAt,
       fileId: existing.file.id,
     };
@@ -679,39 +703,44 @@ export async function generateTripLrPdf(
     }
 
     const safeLr = snapshot.lrNumber.replace(/[^a-zA-Z0-9._-]/g, "_");
-    const key = `lr/${tripId}/${safeLr}.pdf`;
-    const { url } = await putObject(key, pdfBytes);
-
-    const stored = await prisma.storedFile.create({
-      data: {
-        fileName: `${safeLr}.pdf`,
-        mimeType: "application/pdf",
-        sizeBytes: pdfBytes.length,
-        storageKey: key,
-        url,
-        uploadedById: actor?.id ?? null,
-      },
+    const fileName = `${safeLr}.pdf`;
+    const stored = await storeServerDocument({
+      buffer: pdfBytes,
+      fileName,
+      mimeType: "application/pdf",
+      entityType: "LR",
+      entityId: tripId,
+      documentType: "LR",
+      title: `Lorry Receipt ${snapshot.lrNumber}`,
+      uploadedById: actor?.id ?? null,
+      replaceExisting: Boolean(opts?.forceRegenerate),
+      store: "auto",
     });
 
-    await prisma.documentAttachment.create({
-      data: {
-        fileId: stored.id,
-        entityType: "TRIP",
-        entityId: tripId,
-        documentType: "LR",
-        title: `Lorry Receipt ${snapshot.lrNumber}`,
-      },
-    });
+    const urls = documentFileUrls(stored.attachmentId);
 
     await logAudit({
       user: actor,
       action: "trip.lr_generated",
       entity: "TRIP",
       entityId: tripId,
-      meta: { lrNumber: snapshot.lrNumber, url, regenerated: Boolean(opts?.forceRegenerate) },
+      meta: {
+        lrNumber: snapshot.lrNumber,
+        url: stored.cdnUrl,
+        attachmentId: stored.attachmentId,
+        regenerated: Boolean(opts?.forceRegenerate),
+      },
     });
 
-    return { ok: true, url, generatedAt: new Date(), fileId: stored.id };
+    return {
+      ok: true,
+      url: urls.previewUrl,
+      previewUrl: urls.previewUrl,
+      downloadUrl: urls.downloadUrl,
+      attachmentId: stored.attachmentId,
+      generatedAt: new Date(),
+      fileId: stored.fileId,
+    };
   } catch (e) {
     const message = e instanceof Error ? e.message : "LR PDF generation failed";
     console.error("[generateTripLrPdf]", tripId, message);

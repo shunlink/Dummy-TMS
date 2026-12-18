@@ -1,5 +1,6 @@
 import { prisma } from "../prisma";
-import { putObject } from "../storage";
+import { documentFileUrls } from "../document-urls";
+import { storeServerDocument } from "./server-document-storage.service";
 import { getCompanyProfile, type CompanyProfile } from "../company";
 import { nextNumber } from "../sequence";
 import { formatINR, formatDate } from "../utils";
@@ -178,39 +179,39 @@ export async function generateAndStoreAdvanceVoucher(
 
   const company = await getCompanyProfile();
   const html = buildAdvanceVoucherHtml(voucherData, company);
-  const key = `advance-voucher/${advanceRequestId}/${voucherNumber}.html`;
-  const { url } = await putObject(key, Buffer.from(html, "utf-8"));
-
-  const stored = await prisma.storedFile.create({
-    data: {
-      fileName: `${voucherNumber}.html`,
-      mimeType: "text/html",
-      sizeBytes: Buffer.byteLength(html, "utf-8"),
-      storageKey: key,
-      url,
-    },
+  const htmlBuffer = Buffer.from(html, "utf-8");
+  const stored = await storeServerDocument({
+    buffer: htmlBuffer,
+    fileName: `${voucherNumber}.html`,
+    mimeType: "text/html",
+    entityType: "FINANCE_PROOF",
+    entityId: advanceRequestId,
+    documentType: "ADVANCE_VOUCHER",
+    title: `Advance Voucher ${voucherNumber}`,
+    replaceExisting: true,
+    store: "auto",
   });
 
-  await prisma.documentAttachment.create({
-    data: {
-      fileId: stored.id,
-      entityType: "ADVANCE_REQUEST",
-      entityId: advanceRequestId,
-      documentType: "ADVANCE_VOUCHER",
-      title: `Advance Voucher ${voucherNumber}`,
-    },
-  });
+  const urls = documentFileUrls(stored.attachmentId);
 
   await prisma.advanceRequest.update({
     where: { id: advanceRequestId },
     data: {
       voucherNumber,
-      voucherFileId: stored.id,
+      voucherFileId: stored.fileId,
       voucherGeneratedAt: new Date(),
     },
   });
 
-  return { voucherNumber, voucherUrl: url, voucherFileId: stored.id, voucherData };
+  return {
+    voucherNumber,
+    voucherUrl: urls.previewUrl,
+    voucherPreviewUrl: urls.previewUrl,
+    voucherDownloadUrl: urls.downloadUrl,
+    voucherAttachmentId: stored.attachmentId,
+    voucherFileId: stored.fileId,
+    voucherData,
+  };
 }
 
 export async function getAdvanceVoucherForRequest(advanceRequestId: string) {

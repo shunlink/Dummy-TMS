@@ -6,6 +6,7 @@ import InvoicePdfDownload from "@/components/invoices/invoice-pdf-download";
 import PrintButton from "@/components/print-button";
 import {
   buildInvoicePrintHtml,
+  getOrCreateInvoicePdfDocument,
   loadInvoicePrintSnapshot,
 } from "@/lib/services/invoice-document.service";
 import { getSessionUser } from "@/lib/auth";
@@ -45,6 +46,10 @@ export default async function ClientInvoiceDetailPage({
     canClientPerformPortalMutations(onboardingStatus) &&
     outstanding > 0 &&
     !["PAID", "DRAFT", "CANCELLED"].includes(inv.status);
+  const storedPdf =
+    inv.status !== "DRAFT"
+      ? await getOrCreateInvoicePdfDocument(params.id).catch(() => null)
+      : null;
 
   return (
     <div className="space-y-6 w-full max-w-5xl mx-auto">
@@ -73,7 +78,11 @@ export default async function ClientInvoiceDetailPage({
               checkoutCapRupees={checkoutCap}
             />
           ) : null}
-          <InvoicePdfDownload invoiceId={inv.id} invoiceNumber={inv.invoiceNumber} />
+          <InvoicePdfDownload
+            invoiceId={inv.id}
+            invoiceNumber={inv.invoiceNumber}
+            downloadUrl={storedPdf?.downloadUrl}
+          />
           <PrintButton />
         </div>
       </div>

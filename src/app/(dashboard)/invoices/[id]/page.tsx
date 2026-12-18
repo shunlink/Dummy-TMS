@@ -8,6 +8,7 @@ import InvoiceEinvoiceFields from "@/components/invoices/invoice-einvoice-fields
 import { getInvoiceDetail } from "@/lib/queries";
 import {
   buildInvoicePrintHtml,
+  getOrCreateInvoicePdfDocument,
   loadInvoicePrintSnapshot,
 } from "@/lib/services/invoice-document.service";
 import { formatDate } from "@/lib/utils";
@@ -33,6 +34,10 @@ export default async function InvoiceDetailPage({
   const snapshot = await loadInvoicePrintSnapshot(params.id);
   if (!snapshot) notFound();
   const printHtml = await buildInvoicePrintHtml(params.id);
+  const storedPdf =
+    inv.status !== "DRAFT"
+      ? await getOrCreateInvoicePdfDocument(params.id).catch(() => null)
+      : null;
 
   return (
     <div className="w-full max-w-6xl mx-auto">
@@ -90,7 +95,11 @@ export default async function InvoiceDetailPage({
           canDeleteInvoice={canDeleteInvoice}
           canCancelInvoice={canCancelInvoice}
         />
-        <InvoicePdfDownload invoiceId={inv.id} invoiceNumber={inv.invoiceNumber} />
+        <InvoicePdfDownload
+          invoiceId={inv.id}
+          invoiceNumber={inv.invoiceNumber}
+          downloadUrl={storedPdf?.downloadUrl}
+        />
       </div>
 
       <div className="mb-6 print:hidden">

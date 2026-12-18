@@ -7,33 +7,64 @@ import {
   unauthorized,
   notFound,
   serverError,
-  isInternalRole,
   forbidden,
+  isInternalRole,
 } from "@/lib/api";
 import {
   listDocuments,
   uploadDocument,
+  registerDocumentFromUploadcare,
   ownerExists,
   ALLOWED_DOCUMENT_TYPES,
   type DocumentEntityType,
 } from "@/lib/services/document.service";
+import { assertDocumentEntityAccess } from "@/lib/services/document-access.service";
 import { validateUploadedFile } from "@/lib/document-validation";
+import { normalizeEntityQuery, registerDocumentBodySchema } from "@/lib/document-api";
+import { isUploadcareConfigured } from "@/lib/storage/config";
 
 export const runtime = "nodejs";
+
+const ENTITY_TYPES: DocumentEntityType[] = [
+  "CLIENT",
+  "VENDOR",
+  "DRIVER",
+  "VEHICLE",
+  "INDENT",
+  "TRIP",
+  "REQUIREMENT",
+  "CLIENT_PAYMENT",
+  "LR",
+  "INVOICE",
+  "FINANCE_PROOF",
+];
 
 export async function GET(req: Request) {
   const auth = await requireAuth();
   if (!auth) return unauthorized();
-  const denied = await authorize(auth, "trip.view");
-  if (denied) return denied;
+
   try {
     const url = new URL(req.url);
-    const ownerType = url.searchParams.get("ownerType") ?? "";
-    const ownerId = url.searchParams.get("ownerId") ?? "";
-    const entityType = ownerType.toUpperCase() as DocumentEntityType;
-    if (!ownerId) return badRequest("ownerType and ownerId are required");
+    const { entityType, entityId } = normalizeEntityQuery(url.searchParams);
+    if (!entityType || !entityId) {
+      return badRequest("entityType and entityId are required");
+    }
+    if (!ENTITY_TYPES.includes(entityType as DocumentEntityType)) {
+      return badRequest("Invalid entityType");
+    }
 
-    const documents = await listDocuments(entityType, ownerId);
+    const access = await assertDocumentEntityAccess(
+      auth.user,
+      entityType as DocumentEntityType,
+      entityId,
+      "read"
+    );
+    if (!access.ok) {
+      if (access.message === "Not found") return notFound(access.message);
+      return forbidden(access.message);
+    }
+
+    const documents = await listDocuments(entityType as DocumentEntityType, entityId);
     return ok(documents);
   } catch (e) {
     return serverError(e);
@@ -43,8 +74,53 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const auth = await requireAuth();
   if (!auth) return unauthorized();
-  if (!isInternalRole(auth.user.role)) return forbidden();
+
+  const contentType = req.headers.get("content-type") ?? "";
+
   try {
+    if (contentType.includes("application/json")) {
+      const raw = await req.json();
+      const parsed = registerDocumentBodySchema.safeParse(raw);
+      if (!parsed.success) {
+        return badRequest(parsed.error.issues[0]?.message ?? "Invalid request body");
+      }
+
+      const entityType = parsed.data.entityType.toUpperCase() as DocumentEntityType;
+      if (!ENTITY_TYPES.includes(entityType)) return badRequest("Invalid entityType");
+
+      const access = await assertDocumentEntityAccess(
+        auth.user,
+        entityType,
+        parsed.data.entityId,
+        "write"
+      );
+      if (!access.ok) {
+        if (access.message === "Not found") return notFound(access.message);
+        return forbidden(access.message);
+      }
+
+      if (!isUploadcareConfigured()) {
+        return badRequest("Uploadcare is not configured — use multipart upload");
+      }
+
+      const docType = ALLOWED_DOCUMENT_TYPES.includes(parsed.data.documentType)
+        ? parsed.data.documentType
+        : "OTHER";
+
+      const doc = await registerDocumentFromUploadcare({
+        ownerType: entityType.toLowerCase(),
+        ownerId: parsed.data.entityId,
+        documentType: docType,
+        fileUuid: parsed.data.fileUuid,
+        fileName: parsed.data.fileName,
+        uploadedById: auth.user.id,
+        replaceExisting: parsed.data.replaceExisting,
+      });
+      return created(doc);
+    }
+
+    if (!isInternalRole(auth.user.role)) return forbidden();
+
     const formData = await req.formData();
     const ownerType = String(formData.get("ownerType") || "");
     const ownerId = String(formData.get("ownerId") || "");
@@ -76,6 +152,10 @@ export async function POST(req: Request) {
     });
     return created(doc);
   } catch (e) {
+    const msg = e instanceof Error ? e.message : "Upload failed";
+    if (/already on record|already registered|not configured|not supported|exceeds/i.test(msg)) {
+      return badRequest(msg);
+    }
     return serverError(e);
   }
 }

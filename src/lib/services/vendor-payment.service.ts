@@ -1,7 +1,8 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../prisma";
 import { logAudit } from "../audit";
-import { putObject } from "../storage";
+import { documentFileUrls } from "../document-urls";
+import { storeServerDocument } from "./server-document-storage.service";
 import { managedAdvanceSourceFilter } from "../constants";
 import { validatePaymentFields } from "../payment-validation";
 import type { SessionUser } from "../auth";
@@ -10,7 +11,20 @@ const paymentInclude = {
   vendor: { select: { id: true, name: true } },
   trip: { select: { id: true, lrNumber: true, routeFrom: true, routeTo: true, indentId: true } },
   indent: { select: { id: true, indentNumber: true } },
-  proofFile: { select: { id: true, fileName: true, url: true, mimeType: true } },
+  proofFile: {
+    select: {
+      id: true,
+      fileName: true,
+      url: true,
+      mimeType: true,
+      attachments: {
+        where: { deletedAt: null },
+        orderBy: { createdAt: "desc" as const },
+        take: 1,
+        select: { id: true },
+      },
+    },
+  },
   recordedBy: { select: { id: true, name: true } },
 } satisfies Prisma.VendorPaymentInclude;
 
@@ -42,12 +56,19 @@ export function mapVendorPayment(row: Prisma.VendorPaymentGetPayload<{ include: 
     trip: row.trip,
     indent: row.indent,
     proof: row.proofFile
-      ? {
-          id: row.proofFile.id,
-          fileName: row.proofFile.fileName,
-          url: row.proofFile.url,
-          mimeType: row.proofFile.mimeType,
-        }
+      ? (() => {
+          const attId = row.proofFile.attachments[0]?.id;
+          const urls = attId ? documentFileUrls(attId) : null;
+          return {
+            id: row.proofFile.id,
+            attachmentId: attId ?? null,
+            fileName: row.proofFile.fileName,
+            url: urls?.previewUrl ?? row.proofFile.url,
+            previewUrl: urls?.previewUrl ?? row.proofFile.url,
+            downloadUrl: urls?.downloadUrl ?? row.proofFile.url,
+            mimeType: row.proofFile.mimeType,
+          };
+        })()
       : null,
     recordedBy: row.recordedBy,
     createdAt: row.createdAt,
@@ -60,32 +81,20 @@ async function storePaymentProof(
   file: { fileName: string; mimeType?: string; sizeBytes: number; buffer: Buffer },
   uploadedById?: string | null
 ) {
-  const safeName = file.fileName.replace(/[^a-zA-Z0-9._-]/g, "_");
-  const key = `vendor-payment/${paymentId}/${Date.now()}-${safeName}`;
-  const { url } = await putObject(key, file.buffer);
-
-  const stored = await prisma.storedFile.create({
-    data: {
-      fileName: file.fileName,
-      mimeType: file.mimeType ?? null,
-      sizeBytes: file.sizeBytes,
-      storageKey: key,
-      url,
-      uploadedById: uploadedById ?? null,
-    },
+  const stored = await storeServerDocument({
+    buffer: file.buffer,
+    fileName: file.fileName,
+    mimeType: file.mimeType ?? "application/octet-stream",
+    entityType: "FINANCE_PROOF",
+    entityId: paymentId,
+    documentType: "PAYMENT_PROOF",
+    title: file.fileName,
+    uploadedById: uploadedById ?? null,
+    replaceExisting: true,
+    store: "auto",
   });
 
-  await prisma.documentAttachment.create({
-    data: {
-      fileId: stored.id,
-      entityType: "TRIP",
-      entityId: paymentId,
-      documentType: "PAYMENT_PROOF",
-      title: file.fileName,
-    },
-  });
-
-  return stored.id;
+  return stored.fileId;
 }
 
 /** Record advance payout in the unified vendor payment ledger. */

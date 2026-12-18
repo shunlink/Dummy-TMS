@@ -1,7 +1,17 @@
 import { prisma } from "@/lib/prisma";
-import { listDocuments, uploadDocument } from "@/lib/services/document.service";
+import {
+  listDocuments,
+  registerDocumentFromUploadcare,
+  uploadDocument,
+} from "@/lib/services/document.service";
 import { getDriverIdForAuthUser, resolveDriverAccessibleTrip } from "@/lib/services/driver.service";
-import { uploadTripPodFromMultipart } from "@/lib/services/trip-pod-document-upload.service";
+import {
+  uploadTripPodFromMultipart,
+  uploadTripPodFromUploadcare,
+} from "@/lib/services/trip-pod-document-upload.service";
+import { podUploadcareBodySchema } from "@/lib/document-api";
+import { isUploadcareConfigured } from "@/lib/storage/config";
+import { z } from "zod";
 import {
   requireAuth,
   authorize,
@@ -87,12 +97,58 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
   }
 }
 
+const tripUploadJsonSchema = z.object({
+  type: z.string().min(1),
+  fileUuid: z.string().uuid(),
+  fileName: z.string().optional(),
+});
+
 export async function POST(req: Request, { params }: { params: { id: string } }) {
   const auth = await requireAuth();
   if (!auth) return unauthorized();
   const user = auth.user;
   try {
     const tripKey = tripIdFromDocumentsRequest(req, params);
+    const contentType = req.headers.get("content-type") ?? "";
+
+    if (contentType.includes("application/json")) {
+      if (!isUploadcareConfigured()) {
+        return badRequest("Uploadcare is not configured — use multipart upload");
+      }
+      const raw = await req.json();
+      const tripIdFromBody =
+        raw && typeof raw === "object" && "tripId" in raw
+          ? String((raw as { tripId?: string }).tripId ?? "").trim()
+          : "";
+      const loaded = await loadTripForDriverDocuments(user, tripIdFromBody || tripKey);
+      if ("error" in loaded && loaded.error) return loaded.error;
+      const trip = loaded.trip!;
+
+      const podParsed = podUploadcareBodySchema.safeParse(raw);
+      if (podParsed.success) {
+        return uploadTripPodFromUploadcare(trip, user, podParsed.data);
+      }
+
+      const single = tripUploadJsonSchema.safeParse(raw);
+      if (!single.success) {
+        return badRequest(single.error.issues[0]?.message ?? "Invalid request body");
+      }
+      const type = ALLOWED_TYPES.includes(single.data.type) ? single.data.type : "OTHER";
+      if (type === "POD") {
+        return badRequest("POD requires frontFileUuid and backFileUuid");
+      }
+
+      const doc = await registerDocumentFromUploadcare({
+        ownerType: "trip",
+        ownerId: trip.id,
+        documentType: type,
+        fileUuid: single.data.fileUuid,
+        fileName: single.data.fileName,
+        uploadedById: user.id,
+      });
+      return created(doc);
+    }
+
     const formData = await req.formData();
     const tripIdFromForm = String(formData.get("tripId") ?? "").trim();
     const loaded = await loadTripForDriverDocuments(user, tripIdFromForm || tripKey);
@@ -123,6 +179,10 @@ export async function POST(req: Request, { params }: { params: { id: string } })
 
     return created(doc);
   } catch (e) {
+    const msg = e instanceof Error ? e.message : "Upload failed";
+    if (/already on record|already registered|not configured|not supported|exceeds/i.test(msg)) {
+      return badRequest(msg);
+    }
     return serverError(e);
   }
 }

@@ -884,3 +884,74 @@ export async function generateInvoicePdfBytes(invoiceId: string): Promise<Buffer
     marginMm: { top: 5, right: 5, bottom: 5, left: 5 },
   });
 }
+
+export async function findInvoicePdfAttachment(invoiceId: string) {
+  const { prisma } = await import("../prisma");
+  return prisma.documentAttachment.findFirst({
+    where: {
+      entityType: "INVOICE",
+      entityId: invoiceId,
+      documentType: "TAX_INVOICE",
+      deletedAt: null,
+      file: { deletedAt: null },
+    },
+    orderBy: { createdAt: "desc" },
+    include: { file: true },
+  });
+}
+
+export async function getOrCreateInvoicePdfDocument(
+  invoiceId: string,
+  opts?: { forceRegenerate?: boolean; uploadedById?: string | null }
+) {
+  const { documentFileUrls } = await import("../document-urls");
+  const { storeServerDocument } = await import("./server-document-storage.service");
+  const { deleteDocument } = await import("./document.service");
+  const { prisma } = await import("../prisma");
+
+  const existing = await findInvoicePdfAttachment(invoiceId);
+  if (existing?.file?.url && !opts?.forceRegenerate) {
+    const urls = documentFileUrls(existing.id);
+    return {
+      attachmentId: existing.id,
+      fileId: existing.file.id,
+      fileName: existing.title ?? existing.file.fileName,
+      ...urls,
+    };
+  }
+
+  if (opts?.forceRegenerate && existing) {
+    await deleteDocument(existing.id);
+  }
+
+  const invoice = await prisma.clientInvoice.findFirst({
+    where: { id: invoiceId },
+    select: { invoiceNumber: true },
+  });
+  if (!invoice) throw new Error("Invoice not found");
+
+  const pdfBytes = await generateInvoicePdfBytes(invoiceId);
+  const safeName = invoice.invoiceNumber.replace(/[^a-zA-Z0-9._-]/g, "_");
+  const fileName = `${safeName}.pdf`;
+
+  const stored = await storeServerDocument({
+    buffer: pdfBytes,
+    fileName,
+    mimeType: "application/pdf",
+    entityType: "INVOICE",
+    entityId: invoiceId,
+    documentType: "TAX_INVOICE",
+    title: `Tax Invoice ${invoice.invoiceNumber}`,
+    uploadedById: opts?.uploadedById ?? null,
+    replaceExisting: true,
+    store: "auto",
+  });
+
+  const urls = documentFileUrls(stored.attachmentId);
+  return {
+    attachmentId: stored.attachmentId,
+    fileId: stored.fileId,
+    fileName,
+    ...urls,
+  };
+}

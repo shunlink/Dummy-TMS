@@ -4,6 +4,7 @@ import { vehicleDisplay } from "./vehicle-display";
 import { listIndents, getIndentById } from "./services/indent.service";
 import { ensurePartyOnboardingDocumentsFromBidding } from "./services/bidding-integration.service";
 import { listDocuments } from "./services/document.service";
+import { documentFileUrls } from "./document-urls";
 import {
   safeQuery,
   EMPTY_DASHBOARD,
@@ -782,7 +783,19 @@ export async function getInvoiceDetail(id: string) {
           orderBy: { paidAt: "desc" },
           include: {
             recordedBy: { select: { id: true, name: true } },
-            proofFile: { select: { id: true, url: true, fileName: true } },
+            proofFile: {
+              select: {
+                id: true,
+                url: true,
+                fileName: true,
+                attachments: {
+                  where: { deletedAt: null },
+                  orderBy: { createdAt: "desc" },
+                  take: 1,
+                  select: { id: true },
+                },
+              },
+            },
           },
         },
         cancelledBy: { select: { id: true, name: true } },
@@ -856,7 +869,18 @@ export async function getInvoiceDetail(id: string) {
         notes: p.notes,
         recordedBy: p.recordedBy,
         proof: p.proofFile
-          ? { id: p.proofFile.id, url: p.proofFile.url, fileName: p.proofFile.fileName }
+          ? (() => {
+              const attId = p.proofFile.attachments?.[0]?.id;
+              const urls = attId ? documentFileUrls(attId) : null;
+              return {
+                id: p.proofFile.id,
+                attachmentId: attId ?? null,
+                url: urls?.previewUrl ?? p.proofFile.url,
+                previewUrl: urls?.previewUrl ?? p.proofFile.url,
+                downloadUrl: urls?.downloadUrl ?? p.proofFile.url,
+                fileName: p.proofFile.fileName,
+              };
+            })()
           : null,
       })),
     };

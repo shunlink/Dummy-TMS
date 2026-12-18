@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth, authorize, unauthorized, notFound, serverError } from "@/lib/api";
 import { hasPermission } from "@/lib/services/permission.service";
-import { generateInvoicePdfBytes } from "@/lib/services/invoice-document.service";
+import { getOrCreateInvoicePdfDocument } from "@/lib/services/invoice-document.service";
+import { readStoredFileBytes } from "@/lib/services/server-document-storage.service";
 import { isInternalRole } from "@/lib/teams";
 
 export const runtime = "nodejs";
@@ -34,14 +35,15 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
     const allowed = await canViewInvoice(auth, params.id);
     if (!allowed) return notFound("Invoice not found");
 
-    const invoice = await prisma.clientInvoice.findFirst({
-      where: { id: params.id },
-      select: { invoiceNumber: true },
+    const doc = await getOrCreateInvoicePdfDocument(params.id, { uploadedById: auth.user.id });
+    const file = await prisma.storedFile.findFirst({
+      where: { id: doc.fileId },
+      select: { url: true, storageKey: true, fileName: true },
     });
-    if (!invoice) return notFound("Invoice not found");
+    if (!file) return notFound("Invoice PDF not found");
 
-    const pdf = await generateInvoicePdfBytes(params.id);
-    const safeName = invoice.invoiceNumber.replace(/[^a-zA-Z0-9._-]/g, "_");
+    const pdf = await readStoredFileBytes(file.url, file.storageKey);
+    const safeName = (doc.fileName ?? file.fileName ?? "invoice").replace(/[^a-zA-Z0-9._-]/g, "_");
     return new NextResponse(new Uint8Array(pdf), {
       status: 200,
       headers: {

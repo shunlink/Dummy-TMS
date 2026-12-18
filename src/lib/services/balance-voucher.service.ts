@@ -1,5 +1,6 @@
 import { prisma } from "../prisma";
-import { putObject } from "../storage";
+import { documentFileUrls } from "../document-urls";
+import { storeServerDocument } from "./server-document-storage.service";
 import { getCompanyProfile, type CompanyProfile } from "../company";
 import { nextNumber } from "../sequence";
 import { formatINR, formatDate } from "../utils";
@@ -174,35 +175,34 @@ export async function generateAndStoreBalanceVoucher(
 
   const company = await getCompanyProfile();
   const html = buildBalanceVoucherHtml(voucherData, company);
-  const key = `balance-voucher/${taskId}/${voucherNumber}.html`;
-  const { url } = await putObject(key, Buffer.from(html, "utf-8"));
-
-  const stored = await prisma.storedFile.create({
-    data: {
-      fileName: `${voucherNumber}.html`,
-      mimeType: "text/html",
-      sizeBytes: Buffer.byteLength(html, "utf-8"),
-      storageKey: key,
-      url,
-    },
+  const htmlBuffer = Buffer.from(html, "utf-8");
+  const stored = await storeServerDocument({
+    buffer: htmlBuffer,
+    fileName: `${voucherNumber}.html`,
+    mimeType: "text/html",
+    entityType: "FINANCE_PROOF",
+    entityId: taskId,
+    documentType: "BALANCE_VOUCHER",
+    title: `Balance Voucher ${voucherNumber}`,
+    replaceExisting: true,
+    store: "auto",
   });
-
-  await prisma.documentAttachment.create({
-    data: {
-      fileId: stored.id,
-      entityType: "VENDOR_BALANCE_PAYMENT",
-      entityId: taskId,
-      documentType: "BALANCE_VOUCHER",
-      title: `Balance Voucher ${voucherNumber}`,
-    },
-  });
+  const urls = documentFileUrls(stored.attachmentId);
 
   await prisma.vendorBalancePaymentTask.update({
     where: { id: taskId },
-    data: { voucherNumber, voucherFileId: stored.id },
+    data: { voucherNumber, voucherFileId: stored.fileId },
   });
 
-  return { voucherNumber, voucherUrl: url, voucherFileId: stored.id, voucherData };
+  return {
+    voucherNumber,
+    voucherUrl: urls.previewUrl,
+    voucherPreviewUrl: urls.previewUrl,
+    voucherDownloadUrl: urls.downloadUrl,
+    voucherAttachmentId: stored.attachmentId,
+    voucherFileId: stored.fileId,
+    voucherData,
+  };
 }
 
 export async function getBalanceVoucherForTask(taskId: string) {
@@ -211,9 +211,17 @@ export async function getBalanceVoucherForTask(taskId: string) {
     include: { voucherFile: true, trip: { select: { lrNumber: true } } },
   });
   if (!task?.voucherFile) return null;
+  const attachment = await prisma.documentAttachment.findFirst({
+    where: { fileId: task.voucherFile.id, deletedAt: null },
+    select: { id: true },
+    orderBy: { createdAt: "desc" },
+  });
+  const urls = attachment ? documentFileUrls(attachment.id) : null;
   return {
     voucherNumber: task.voucherNumber,
-    url: task.voucherFile.url,
+    url: urls?.previewUrl ?? task.voucherFile.url,
+    previewUrl: urls?.previewUrl ?? task.voucherFile.url,
+    downloadUrl: urls?.downloadUrl ?? task.voucherFile.url,
     fileName: task.voucherFile.fileName,
     lrNumber: task.trip.lrNumber,
   };

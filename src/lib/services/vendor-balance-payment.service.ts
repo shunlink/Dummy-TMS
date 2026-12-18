@@ -11,7 +11,7 @@ import {
 import { balanceOutstandingAmount } from "../payables";
 import { computeTripVendorBalance } from "../vendor-balance";
 import { validatePaymentFields } from "../payment-validation";
-import { putObject } from "../storage";
+import { storeServerDocument } from "./server-document-storage.service";
 import type { SessionUser } from "../auth";
 
 const taskInclude = {
@@ -254,32 +254,20 @@ async function storeBalancePaymentProof(
   file: { fileName: string; mimeType?: string; sizeBytes: number; buffer: Buffer },
   uploadedById?: string | null
 ) {
-  const safeName = file.fileName.replace(/[^a-zA-Z0-9._-]/g, "_");
-  const key = `vendor-balance-payment/${paymentId}/${Date.now()}-${safeName}`;
-  const { url } = await putObject(key, file.buffer);
-
-  const stored = await prisma.storedFile.create({
-    data: {
-      fileName: file.fileName,
-      mimeType: file.mimeType ?? null,
-      sizeBytes: file.sizeBytes,
-      storageKey: key,
-      url,
-      uploadedById: uploadedById ?? null,
-    },
+  const stored = await storeServerDocument({
+    buffer: file.buffer,
+    fileName: file.fileName,
+    mimeType: file.mimeType ?? "application/octet-stream",
+    entityType: "FINANCE_PROOF",
+    entityId: paymentId,
+    documentType: "PAYMENT_PROOF",
+    title: file.fileName,
+    uploadedById: uploadedById ?? null,
+    replaceExisting: true,
+    store: "auto",
   });
 
-  await prisma.documentAttachment.create({
-    data: {
-      fileId: stored.id,
-      entityType: "VENDOR_BALANCE_PAYMENT",
-      entityId: paymentId,
-      documentType: "PAYMENT_PROOF",
-      title: file.fileName,
-    },
-  });
-
-  return stored.id;
+  return stored.fileId;
 }
 
 async function recordEvent(

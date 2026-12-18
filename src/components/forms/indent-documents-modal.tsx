@@ -10,6 +10,10 @@ import {
   indentDocumentProgress,
   resolveIndentDocumentTypes,
 } from "@/lib/indent-documents";
+import {
+  DocumentUploader,
+  useDocumentUploadAvailable,
+} from "@/components/documents/document-uploader";
 
 export type IndentDoc = {
   id: string;
@@ -38,6 +42,7 @@ export default function IndentDocumentsModal({
 }) {
   const toast = useToast();
   const router = useRouter();
+  const uploadcareEnabled = useDocumentUploadAvailable();
   const fileRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const [busyType, setBusyType] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -221,30 +226,85 @@ export default function IndentDocumentsModal({
                       </td>
                       <td className="px-3 py-3">
                         <div className="flex items-center justify-end gap-2">
-                          <input
-                            ref={(el) => {
-                              fileRefs.current[cfg.type] = el;
-                            }}
-                            type="file"
-                            className="hidden"
-                            accept=".pdf,.jpg,.jpeg,.png,.webp"
-                            onChange={(e) => {
-                              const selected = e.target.files?.[0];
-                              if (selected) upload(cfg.type, selected, file?.id);
-                              e.target.value = "";
-                            }}
-                          />
-                          {!readOnly && (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
+                          {!readOnly && uploadcareEnabled ? (
+                            <DocumentUploader
+                              documentType={cfg.type}
+                              entityType="indent"
+                              entityId={indentId}
                               disabled={isBusy}
-                              onClick={() => fileRefs.current[cfg.type]?.click()}
-                            >
-                              <Upload className="mr-1.5 h-3.5 w-3.5" />
-                              {isBusy ? "Working..." : file ? "Replace" : "Upload"}
-                            </Button>
+                              className="max-w-[220px]"
+                              onError={(msg) => {
+                                setError(msg);
+                                toast.push({ title: msg, variant: "error" });
+                              }}
+                              onRegistered={async (uploaded) => {
+                                setBusyType(cfg.type);
+                                try {
+                                  if (file?.id) {
+                                    const delRes = await fetch(`/api/documents/${file.id}`, {
+                                      method: "DELETE",
+                                    });
+                                    if (!delRes.ok) {
+                                      const delData = await readJsonBody(delRes);
+                                      reportApiFailure(delRes, delData, {
+                                        toast,
+                                        setError,
+                                        fallback: "Could not replace file",
+                                      });
+                                      return;
+                                    }
+                                  }
+                                  const next = [
+                                    ...localDocs.filter(
+                                      (d) => d.type !== cfg.type && d.id !== file?.id
+                                    ),
+                                    {
+                                      id: String(uploaded.id),
+                                      type: cfg.type,
+                                      url: String(uploaded.url ?? ""),
+                                      name:
+                                        uploaded.name != null
+                                          ? String(uploaded.name)
+                                          : cfg.label,
+                                      createdAt: uploaded.createdAt,
+                                    },
+                                  ];
+                                  syncDocs(next);
+                                  toast.push({ title: "Document uploaded", variant: "success" });
+                                  router.refresh();
+                                } finally {
+                                  setBusyType(null);
+                                }
+                              }}
+                            />
+                          ) : (
+                            <>
+                              <input
+                                ref={(el) => {
+                                  fileRefs.current[cfg.type] = el;
+                                }}
+                                type="file"
+                                className="hidden"
+                                accept=".pdf,.jpg,.jpeg,.png,.webp"
+                                onChange={(e) => {
+                                  const selected = e.target.files?.[0];
+                                  if (selected) upload(cfg.type, selected, file?.id);
+                                  e.target.value = "";
+                                }}
+                              />
+                              {!readOnly && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={isBusy}
+                                  onClick={() => fileRefs.current[cfg.type]?.click()}
+                                >
+                                  <Upload className="mr-1.5 h-3.5 w-3.5" />
+                                  {isBusy ? "Working..." : file ? "Replace" : "Upload"}
+                                </Button>
+                              )}
+                            </>
                           )}
                           {!readOnly && file && (
                             <Button

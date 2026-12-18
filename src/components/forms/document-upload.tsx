@@ -6,8 +6,20 @@ import { Button } from "@/components/ui/button";
 
 import { readJsonBody, reportApiFailure } from "@/lib/api-client";
 import { useToast } from "@/components/toast";
+import {
+  DocumentUploader,
+  useDocumentUploadAvailable,
+} from "@/components/documents/document-uploader";
+import { DocumentList } from "@/components/documents/document-list";
 
-type Doc = { id: string; type: string; url: string; name: string | null; createdAt: string };
+type Doc = {
+  id: string;
+  type: string;
+  url: string;
+  name: string | null;
+  mimeType?: string | null;
+  createdAt: string;
+};
 
 const DOC_TYPES: [string, string][] = [
   ["LR", "LR (Lorry Receipt)"],
@@ -32,6 +44,7 @@ export default function DocumentUpload({
 }) {
   const toast = useToast();
   const router = useRouter();
+  const uploadcareEnabled = useDocumentUploadAvailable();
   const fileRef = useRef<HTMLInputElement>(null);
   const types = allowedTypes
     ? DOC_TYPES.filter(([v]) => allowedTypes.includes(v))
@@ -88,51 +101,44 @@ export default function DocumentUpload({
             ))}
           </select>
         </div>
-        <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1">File (max 10 MB)</label>
-          <input ref={fileRef} type="file" className="text-sm" />
-        </div>
-        <Button type="submit" disabled={busy}>
-          {busy ? "Uploading..." : "Upload"}
-        </Button>
+        {!uploadcareEnabled && (
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">File (max 10 MB)</label>
+            <input ref={fileRef} type="file" className="text-sm" accept=".pdf,.jpg,.jpeg,.png,.webp" />
+          </div>
+        )}
+        {!uploadcareEnabled && (
+          <Button type="submit" disabled={busy}>
+            {busy ? "Uploading..." : "Upload"}
+          </Button>
+        )}
       </form>
+
+      {uploadcareEnabled && (
+        <DocumentUploader
+          documentType={type}
+          registerUrl={`/api/trips/${encodeURIComponent(tripId)}/documents`}
+          disabled={busy}
+          className="mb-4"
+          onError={(msg) => {
+            setError(msg);
+            toast.push({ title: msg, variant: "error" });
+          }}
+          onRegistered={async () => {
+            toast.push({ title: "Document uploaded", variant: "success" });
+            router.refresh();
+          }}
+        />
+      )}
 
       {error && <p className="text-sm text-red-600 mb-3">{error}</p>}
 
-      <div className="space-y-2">
-        {documents.length === 0 && (
-          <p className="text-sm text-slate-400">No documents uploaded yet.</p>
-        )}
-        {documents.map((d) => (
-          <div
-            key={d.id}
-            className="flex items-center justify-between border rounded-md px-3 py-2"
-          >
-            <div className="min-w-0">
-              <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 mr-2">
-                {d.type.replace(/_/g, " ")}
-              </span>
-              <a
-                href={d.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-sm text-blue-600 hover:underline"
-              >
-                {d.name ?? d.url}
-              </a>
-            </div>
-            {allowDelete && (
-              <button
-                onClick={() => remove(d.id)}
-                disabled={busy}
-                className="text-sm text-red-600 hover:underline disabled:opacity-50 shrink-0"
-              >
-                Delete
-              </button>
-            )}
-          </div>
-        ))}
-      </div>
+      <DocumentList
+        documents={documents}
+        allowDelete={allowDelete}
+        busy={busy}
+        onDelete={(id) => void remove(id)}
+      />
     </div>
   );
 }

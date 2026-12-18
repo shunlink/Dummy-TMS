@@ -12,7 +12,12 @@ import {
   getDriverIdForAuthUser,
   getDriverMeTripDetail,
 } from "@/lib/services/driver.service";
-import { uploadTripPodFromMultipart } from "@/lib/services/trip-pod-document-upload.service";
+import {
+  uploadTripPodFromMultipart,
+  uploadTripPodFromUploadcare,
+} from "@/lib/services/trip-pod-document-upload.service";
+import { podUploadcareBodySchema } from "@/lib/document-api";
+import { isUploadcareConfigured } from "@/lib/storage/config";
 
 export const runtime = "nodejs";
 
@@ -40,8 +45,47 @@ export async function POST(req: Request) {
   }
 
   try {
+    const contentType = req.headers.get("content-type") ?? "";
+    let tripKey = "";
+    if (contentType.includes("application/json")) {
+      if (!isUploadcareConfigured()) {
+        return badRequest("Uploadcare is not configured — use multipart upload");
+      }
+      const parsed = podUploadcareBodySchema.safeParse(await req.json());
+      if (!parsed.success) {
+        return badRequest(parsed.error.issues[0]?.message ?? "Invalid request body");
+      }
+      tripKey = (parsed.data.tripId ?? "").trim() || tripKeyFromRequest(req, new FormData());
+      if (!tripKey) return badRequest("tripId is required");
+
+      const detail = await getDriverMeTripDetail(driverId, tripKey);
+      if (!detail) {
+        const row = await prisma.trip.findFirst({
+          where: { OR: [{ id: tripKey }, { indentId: tripKey }] },
+          select: { id: true, driverId: true },
+        });
+        if (row) {
+          return forbidden(
+            row.driverId && row.driverId !== driverId
+              ? "This trip is assigned to another driver. Sign in with the driver account linked to this trip."
+              : "This trip is not assigned to you"
+          );
+        }
+        return notFound("Trip not found");
+      }
+
+      const trip = await prisma.trip.findFirst({
+        where: { id: detail.tripId },
+        select: { id: true, status: true, indentId: true },
+      });
+      if (!trip) return notFound("Trip not found");
+
+      await ensureTripDriverId(trip.id, driverId);
+      return uploadTripPodFromUploadcare(trip, auth.user, parsed.data);
+    }
+
     const formData = await req.formData();
-    const tripKey = tripKeyFromRequest(req, formData);
+    tripKey = tripKeyFromRequest(req, formData);
     if (!tripKey) return badRequest("tripId is required");
 
     const detail = await getDriverMeTripDetail(driverId, tripKey);

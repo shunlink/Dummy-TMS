@@ -10,6 +10,11 @@ import { Camera, CheckCircle2, Loader2, UploadCloud } from "lucide-react";
 import { readJsonBody, reportApiFailure } from "@/lib/api-client";
 import { POD_UPLOAD_LOCKED_MESSAGE } from "@/lib/pod-upload-eligibility";
 import { cn } from "@/lib/utils";
+import {
+  DocumentUploader,
+  useDocumentUploadAvailable,
+} from "@/components/documents/document-uploader";
+import { registerPodFromUploadcare } from "@/lib/document-upload-client";
 
 const MAX_SIZE = 10 * 1024 * 1024;
 
@@ -20,20 +25,31 @@ export default function PodUpload({
   alwaysCamera = false,
   uploadEnabled = true,
   lockedMessage = POD_UPLOAD_LOCKED_MESSAGE,
+  documentsApiUrl,
 }: {
   tripId: string;
   alwaysCamera?: boolean;
   /** When false, UI is visible but inputs and submit are disabled */
   uploadEnabled?: boolean;
   lockedMessage?: string;
+  /** Override POST target (default: trip documents API). */
+  documentsApiUrl?: string;
 }) {
   const router = useRouter();
   const toast = useToast();
+  const uploadcareEnabled = useDocumentUploadAvailable();
   const frontRef = useRef<HTMLInputElement>(null);
   const backRef = useRef<HTMLInputElement>(null);
   const [frontFile, setFrontFile] = useState<File | null>(null);
   const [backFile, setBackFile] = useState<File | null>(null);
+  const [frontUuid, setFrontUuid] = useState<string | null>(null);
+  const [frontName, setFrontName] = useState<string | null>(null);
+  const [backUuid, setBackUuid] = useState<string | null>(null);
+  const [backName, setBackName] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const postUrl =
+    documentsApiUrl ?? `/api/trips/${encodeURIComponent(tripId)}/documents`;
 
   function onPick(side: Side, e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -46,8 +62,7 @@ export default function PodUpload({
     else setBackFile(file);
   }
 
-  async function submit() {
-    if (!uploadEnabled) return;
+  async function submitMultipart() {
     if (!frontFile || !backFile) {
       toast.push({
         title: "Both front and back POD images are required",
@@ -62,7 +77,7 @@ export default function PodUpload({
     fd.append("front", frontFile);
     fd.append("back", backFile);
 
-    const res = await fetch(`/api/trips/${tripId}/documents`, { method: "POST", body: fd });
+    const res = await fetch(postUrl, { method: "POST", body: fd });
     setBusy(false);
 
     const data = await readJsonBody(res);
@@ -79,7 +94,44 @@ export default function PodUpload({
     router.refresh();
   }
 
+  async function submitUploadcare() {
+    if (!frontUuid || !backUuid) {
+      toast.push({
+        title: "Both front and back POD images are required",
+        variant: "warning",
+      });
+      return;
+    }
+    setBusy(true);
+    const result = await registerPodFromUploadcare(tripId, {
+      frontFileUuid: frontUuid,
+      backFileUuid: backUuid,
+      frontFileName: frontName ?? undefined,
+      backFileName: backName ?? undefined,
+      url: postUrl,
+    });
+    setBusy(false);
+    if (!result.ok) {
+      toast.push({ title: result.message, variant: "error" });
+      return;
+    }
+    showSuccess(toast, "POD uploaded", "Front and back images submitted for verification.");
+    setFrontUuid(null);
+    setBackUuid(null);
+    setFrontName(null);
+    setBackName(null);
+    router.refresh();
+  }
+
+  function submit() {
+    if (!uploadEnabled) return;
+    if (uploadcareEnabled) void submitUploadcare();
+    else void submitMultipart();
+  }
+
   const inputClass = alwaysCamera ? "environment" : undefined;
+  const frontReady = uploadcareEnabled ? Boolean(frontUuid) : Boolean(frontFile);
+  const backReady = uploadcareEnabled ? Boolean(backUuid) : Boolean(backFile);
 
   return (
     <div
@@ -99,29 +151,56 @@ export default function PodUpload({
       </p>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <PodSidePicker
-          label="Front of POD"
-          file={frontFile}
-          inputRef={frontRef}
-          capture={inputClass}
-          disabled={!uploadEnabled}
-          onChange={(e) => onPick("front", e)}
-        />
-        <PodSidePicker
-          label="Back of POD"
-          file={backFile}
-          inputRef={backRef}
-          capture={inputClass}
-          disabled={!uploadEnabled}
-          onChange={(e) => onPick("back", e)}
-        />
+        {uploadcareEnabled ? (
+          <>
+            <PodUploadcareSide
+              label="Front of POD"
+              ready={frontReady}
+              readyLabel={frontName ?? "Front uploaded"}
+              disabled={!uploadEnabled}
+              onRegistered={(uuid, name) => {
+                setFrontUuid(uuid);
+                setFrontName(name);
+              }}
+            />
+            <PodUploadcareSide
+              label="Back of POD"
+              ready={backReady}
+              readyLabel={backName ?? "Back uploaded"}
+              disabled={!uploadEnabled}
+              onRegistered={(uuid, name) => {
+                setBackUuid(uuid);
+                setBackName(name);
+              }}
+            />
+          </>
+        ) : (
+          <>
+            <PodSidePicker
+              label="Front of POD"
+              file={frontFile}
+              inputRef={frontRef}
+              capture={inputClass}
+              disabled={!uploadEnabled}
+              onChange={(e) => onPick("front", e)}
+            />
+            <PodSidePicker
+              label="Back of POD"
+              file={backFile}
+              inputRef={backRef}
+              capture={inputClass}
+              disabled={!uploadEnabled}
+              onChange={(e) => onPick("back", e)}
+            />
+          </>
+        )}
       </div>
 
       <Button
         type="button"
         className="w-full sm:w-auto pointer-events-auto"
         onClick={submit}
-        disabled={busy || !uploadEnabled}
+        disabled={busy || !uploadEnabled || !frontReady || !backReady}
       >
         {busy ? (
           <>
@@ -133,6 +212,41 @@ export default function PodUpload({
           </>
         )}
       </Button>
+    </div>
+  );
+}
+
+function PodUploadcareSide({
+  label,
+  ready,
+  readyLabel,
+  disabled,
+  onRegistered,
+}: {
+  label: string;
+  ready: boolean;
+  readyLabel: string;
+  disabled?: boolean;
+  onRegistered: (uuid: string, name: string | null) => void;
+}) {
+  return (
+    <div className="rounded-xl border border-slate-200 p-4 space-y-2">
+      <p className="text-sm font-medium text-slate-900">{label}</p>
+      {ready ? (
+        <p className="text-xs text-green-700 flex items-center gap-1">
+          <CheckCircle2 className="h-3.5 w-3.5" /> {readyLabel}
+        </p>
+      ) : (
+        <DocumentUploader
+          documentType="POD"
+          imagesOnly
+          mode="upload-only"
+          disabled={disabled}
+          onUploaded={async (file) => {
+            onRegistered(file.fileUuid, file.fileName);
+          }}
+        />
+      )}
     </div>
   );
 }

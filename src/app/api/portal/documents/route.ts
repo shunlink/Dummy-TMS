@@ -1,15 +1,30 @@
 import { requireAuth, ok, created, badRequest, forbidden, unauthorized, serverError } from "@/lib/api";
 import { logAudit } from "@/lib/audit";
-import { listDocuments, uploadDocument, ALLOWED_DOCUMENT_TYPES, type DocumentEntityType } from "@/lib/services/document.service";
+import {
+  listDocuments,
+  uploadDocument,
+  registerDocumentFromUploadcare,
+  ALLOWED_DOCUMENT_TYPES,
+  type DocumentEntityType,
+} from "@/lib/services/document.service";
 import { validateUploadedFile } from "@/lib/document-validation";
 import { readMultipartFile } from "@/lib/multipart-file";
 import { denyUnapprovedClientMutation } from "@/lib/client-portal-mutation-guard";
 import { canSelfServiceEditPortalProfile } from "@/lib/portal-access";
 import { getOnboardingStatus } from "@/lib/services/onboarding.service";
+import { isUploadcareConfigured } from "@/lib/storage/config";
+import { z } from "zod";
 
 export const runtime = "nodejs";
 
 type Owner = { type: DocumentEntityType; id: string };
+
+const portalRegisterSchema = z.object({
+  type: z.string().min(1),
+  fileUuid: z.string().uuid(),
+  fileName: z.string().optional(),
+  replaceExisting: z.boolean().optional(),
+});
 
 function ownerOf(user: {
   role?: string;
@@ -53,6 +68,36 @@ export async function POST(req: Request) {
     }
   }
   try {
+    const contentType = req.headers.get("content-type") ?? "";
+
+    if (contentType.includes("application/json")) {
+      if (!isUploadcareConfigured()) {
+        return badRequest("Uploadcare is not configured — use multipart upload");
+      }
+      const parsed = portalRegisterSchema.safeParse(await req.json());
+      if (!parsed.success) {
+        return badRequest(parsed.error.issues[0]?.message ?? "Invalid request body");
+      }
+      const type = ALLOWED_DOCUMENT_TYPES.includes(parsed.data.type) ? parsed.data.type : "OTHER";
+      const doc = await registerDocumentFromUploadcare({
+        ownerType: o.type.toLowerCase(),
+        ownerId: o.id,
+        documentType: type,
+        fileUuid: parsed.data.fileUuid,
+        fileName: parsed.data.fileName,
+        uploadedById: user.id,
+        replaceExisting: parsed.data.replaceExisting ?? o.type === "DRIVER",
+      });
+      await logAudit({
+        user,
+        action: "portal.document.upload",
+        entity: "DocumentAttachment",
+        entityId: doc.id,
+        meta: { ownerType: o.type, type, uploadcare: true },
+      });
+      return created(doc);
+    }
+
     const formData = await req.formData();
     const rawType = String(formData.get("type") || "OTHER");
     const type = ALLOWED_DOCUMENT_TYPES.includes(rawType) ? rawType : "OTHER";
@@ -78,9 +123,19 @@ export async function POST(req: Request) {
       uploadedById: user.id,
       replaceExisting: o.type === "DRIVER",
     });
-    await logAudit({ user, action: "portal.document.upload", entity: "DocumentAttachment", entityId: doc.id, meta: { ownerType: o.type, type } });
+    await logAudit({
+      user,
+      action: "portal.document.upload",
+      entity: "DocumentAttachment",
+      entityId: doc.id,
+      meta: { ownerType: o.type, type },
+    });
     return created(doc);
   } catch (e) {
+    const msg = e instanceof Error ? e.message : "Upload failed";
+    if (/already on record|already registered|not configured|not supported|exceeds/i.test(msg)) {
+      return badRequest(msg);
+    }
     return serverError(e);
   }
 }

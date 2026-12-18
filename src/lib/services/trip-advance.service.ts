@@ -4,7 +4,7 @@ import { prisma } from "../prisma";
 import { logAudit } from "../audit";
 import { AUDIT_ACTIONS } from "../audit-actions";
 import { nextNumber } from "../sequence";
-import { putObject } from "../storage";
+import { storeServerDocument } from "./server-document-storage.service";
 import {
   assertCanRaiseAdvanceOnBehalf,
   buildOnBehalfEventRemarks,
@@ -1259,29 +1259,19 @@ export async function completeAdvancePayment(
     }
 
     if (proof) {
-      const safeName = proof.fileName.replace(/[^a-zA-Z0-9._-]/g, "_");
-      const key = `advance-payment/${id}/${Date.now()}-${safeName}`;
-      const { url } = await putObject(key, proof.buffer);
-      const stored = await tx.storedFile.create({
-        data: {
-          fileName: proof.fileName,
-          mimeType: proof.mimeType ?? null,
-          sizeBytes: proof.sizeBytes,
-          storageKey: key,
-          url,
-          uploadedById: actor?.id ?? null,
-        },
+      const stored = await storeServerDocument({
+        buffer: proof.buffer,
+        fileName: proof.fileName,
+        mimeType: proof.mimeType ?? "application/octet-stream",
+        entityType: "FINANCE_PROOF",
+        entityId: id,
+        documentType: "PAYMENT_PROOF",
+        title: proof.fileName,
+        uploadedById: actor?.id ?? null,
+        replaceExisting: true,
+        store: "auto",
       });
-      await tx.documentAttachment.create({
-        data: {
-          fileId: stored.id,
-          entityType: "ADVANCE_REQUEST",
-          entityId: id,
-          documentType: "PAYMENT_PROOF",
-          title: proof.fileName,
-        },
-      });
-      proofFileId = stored.id;
+      proofFileId = stored.fileId;
     }
 
     assertAdvanceRequestTransition("PROCESSING", "PROCESSED");

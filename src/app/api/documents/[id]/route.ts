@@ -1,27 +1,26 @@
 import {
   requireAuth,
-  authorize,
   ok,
   unauthorized,
   forbidden,
   notFound,
   serverError,
-  isInternalRole,
 } from "@/lib/api";
 import { deleteDocument, getDocumentAttachment } from "@/lib/services/document.service";
+import { assertCanDeleteDocument } from "@/lib/services/document-access.service";
 
 export async function DELETE(_req: Request, { params }: { params: { id: string } }) {
   const auth = await requireAuth();
   if (!auth) return unauthorized();
-  if (!isInternalRole(auth.user.role)) return forbidden();
   try {
     const attachment = await getDocumentAttachment(params.id);
     if (!attachment) return notFound("Document not found");
 
-    const permission =
-      attachment.entityType === "INDENT" ? "indent.edit" : "pod.manage";
-    const denied = await authorize(auth, permission);
-    if (denied) return denied;
+    const access = await assertCanDeleteDocument(auth.user, attachment);
+    if (!access.ok) {
+      if (access.message === "Not found") return notFound(access.message);
+      return forbidden(access.message);
+    }
 
     const deleted = await deleteDocument(params.id);
     if (!deleted) return notFound("Document not found");
