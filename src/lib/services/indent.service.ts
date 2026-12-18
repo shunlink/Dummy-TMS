@@ -9,6 +9,7 @@ import { assertTransition } from "../indent-states";
 import { invalidateDashboardCache } from "../invalidate-dashboard-cache";
 import { logAudit } from "../audit";
 import type { SessionUser } from "../auth";
+import { presentDocumentAttachment } from "./document-presenter";
 
 function parseDateTime(
   dateStr?: string | Date | null,
@@ -73,13 +74,16 @@ export async function getIndentById(id: string) {
     include: { file: true },
     orderBy: { createdAt: "desc" },
   });
-  flat.documents = docs.map((d) => ({
-    id: d.id,
-    type: d.documentType,
-    url: d.file.url,
-    name: d.title ?? d.file.fileName,
-    createdAt: d.createdAt.toISOString(),
-  }));
+  flat.documents = docs.map((d) => {
+    const presented = presentDocumentAttachment(d);
+    return {
+      id: presented.id,
+      type: presented.type,
+      url: presented.url,
+      name: presented.name,
+      createdAt: presented.createdAt.toISOString(),
+    };
+  });
   return flat;
 }
 

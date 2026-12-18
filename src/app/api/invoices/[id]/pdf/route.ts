@@ -8,6 +8,7 @@ import { readStoredFileBytes } from "@/lib/services/server-document-storage.serv
 import { isInternalRole } from "@/lib/teams";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
 async function canViewInvoice(
   auth: NonNullable<Awaited<ReturnType<typeof requireAuth>>>,

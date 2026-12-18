@@ -160,15 +160,26 @@ function formatDocumentRow(attachment: {
   documentType: string;
   title: string | null;
   createdAt: Date;
-  file: { id: string; url: string; fileName: string | null };
+  file: {
+    id: string;
+    url: string;
+    fileName: string | null;
+    mimeType: string | null;
+    sizeBytes: number | null;
+  };
 }) {
+  const presented = presentDocumentAttachment(attachment);
   return {
-    id: attachment.id,
+    id: presented.id,
     fileId: attachment.file.id,
-    type: attachment.documentType,
-    url: attachment.file.url,
-    name: attachment.title ?? attachment.file.fileName,
-    createdAt: attachment.createdAt,
+    type: presented.type,
+    url: presented.url,
+    previewUrl: presented.previewUrl,
+    downloadUrl: presented.downloadUrl,
+    name: presented.name,
+    mimeType: presented.mimeType,
+    sizeBytes: presented.sizeBytes,
+    createdAt: presented.createdAt,
   };
 }
 

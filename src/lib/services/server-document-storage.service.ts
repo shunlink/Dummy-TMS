@@ -5,6 +5,7 @@ import { putObjectLocal, removeObjectLocal } from "../storage/local";
 import { getDocumentStorageAdapter } from "../storage/uploadcare";
 import { isUploadcareConfigured } from "../storage/config";
 import { deleteDocument } from "./document.service";
+import { resolveStoredFileFetchUrl } from "../storage/uploadcare-url";
 
 export type StoreServerDocumentInput = {
   buffer: Buffer;
@@ -106,8 +107,9 @@ export async function storeServerDocument(input: StoreServerDocumentInput): Prom
 }
 
 export async function readStoredFileBytes(url: string, storageKey: string | null): Promise<Buffer> {
-  if (url.startsWith("http://") || url.startsWith("https://")) {
-    const res = await fetch(url);
+  const fetchUrl = resolveStoredFileFetchUrl(url, storageKey);
+  if (fetchUrl.startsWith("http://") || fetchUrl.startsWith("https://")) {
+    const res = await fetch(fetchUrl);
     if (!res.ok) {
       throw new Error(`Failed to fetch file (${res.status})`);
     }

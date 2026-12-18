@@ -45,6 +45,12 @@ export async function assertDocumentEntityAccess(
     if (entityType === "INVOICE") {
       return assertInvoiceAccess(user, entityId, action);
     }
+    if (entityType === "INDENT") {
+      const indent = await indentForEntity(entityId);
+      if (indent?.clientId === user.clientId) {
+        return action === "read" ? { ok: true } : { ok: false, message: "Forbidden" };
+      }
+    }
     return { ok: false, message: "Forbidden" };
   }
 

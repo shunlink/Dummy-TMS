@@ -32,12 +32,22 @@ function forwardWithPathname(req: { headers: Headers; nextUrl: { pathname: strin
   return NextResponse.next({ request: { headers: requestHeaders } });
 }
 
+function portalDocumentApiAccess(method: string, pathname: string) {
+  const isDocumentFileDownload =
+    method === "GET" && /^\/api\/documents\/[^/]+\/file\/?$/.test(pathname);
+  const isDocumentDelete =
+    method === "DELETE" && /^\/api\/documents\/[^/]+\/?$/.test(pathname);
+  const isUploadcareAuth = method === "POST" && pathname === "/api/uploads/auth";
+  return isDocumentFileDownload || isDocumentDelete || isUploadcareAuth;
+}
+
 function apiAllowed(role: string, method: string, pathname: string) {
   if (pathname.startsWith("/api/portal/")) return true;
   if (pathname === "/api/geocode" && method === "GET") return true;
 
   if (role === "CLIENT") {
     return (
+      portalDocumentApiAccess(method, pathname) ||
       (method === "POST" && pathname === "/api/requirements") ||
       (method === "GET" && pathname === "/api/sidebar/pending-counts") ||
       (method === "GET" && pathname === "/api/geocode") ||
@@ -46,6 +56,7 @@ function apiAllowed(role: string, method: string, pathname: string) {
   }
   if (role === "VENDOR") {
     return (
+      portalDocumentApiAccess(method, pathname) ||
       (method === "POST" && /^\/api\/indents\/[^/]+\/quotes$/.test(pathname)) ||
       (method === "GET" && /^\/api\/indents\/[^/]+\/quotes$/.test(pathname)) ||
       (method === "GET" && pathname === "/api/sidebar/pending-counts") ||
@@ -57,6 +68,7 @@ function apiAllowed(role: string, method: string, pathname: string) {
   }
   if (role === "DRIVER") {
     return (
+      portalDocumentApiAccess(method, pathname) ||
       (method === "GET" && pathname === "/api/drivers/me") ||
       (method === "GET" && pathname === "/api/drivers/me/trips") ||
       (method === "GET" && pathname === "/api/drivers/me/current-indent") ||

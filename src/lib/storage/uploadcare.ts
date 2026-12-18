@@ -16,6 +16,7 @@ import {
   uploadcarePublicKey,
   uploadcareSecretKey,
 } from "./config";
+import { uploadcarePublicCdnUrl } from "./uploadcare-url";
 
 function apiSettings() {
   const publicKey = uploadcarePublicKey();
@@ -93,7 +94,7 @@ export const uploadcareDocumentStorage: DocumentStorageAdapter = {
     return {
       provider: "uploadcare" as const,
       fileUuid: uploaded.uuid,
-      cdnUrl: uploaded.cdnUrl,
+      cdnUrl: uploadcarePublicCdnUrl(uploaded.uuid, uploaded.cdnUrl),
       fileName,
       mimeType: uploaded.mimeType || mimeType,
       sizeBytes: input.buffer.length,
@@ -123,7 +124,7 @@ export const uploadcareDocumentStorage: DocumentStorageAdapter = {
 
     return {
       fileUuid: info.uuid,
-      cdnUrl: info.url,
+      cdnUrl: uploadcarePublicCdnUrl(info.uuid, info.url),
       fileName,
       mimeType,
       sizeBytes: info.size,

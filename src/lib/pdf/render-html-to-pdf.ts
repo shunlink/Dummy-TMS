@@ -21,6 +21,27 @@ const SYSTEM_BROWSER_PATHS: string[] = [
   "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
 ];
 
+const DEFAULT_LAUNCH_ARGS = [
+  "--no-sandbox",
+  "--disable-setuid-sandbox",
+  "--disable-dev-shm-usage",
+];
+
+type BrowserLaunchConfig = {
+  executablePath: string;
+  args: string[];
+  headless: boolean | "shell";
+};
+
+function isServerlessHost(): boolean {
+  return Boolean(
+    process.env.VERCEL ||
+      process.env.VERCEL_ENV ||
+      process.env.AWS_LAMBDA_FUNCTION_VERSION ||
+      process.env.AWS_EXECUTION_ENV
+  );
+}
+
 function windowsBrowserCandidates(): string[] {
   if (process.platform !== "win32") return [];
   const paths: string[] = [];
@@ -119,6 +140,25 @@ function resolveSystemBrowserExecutable(): string | null {
   return findMacChromeViaSpotlight();
 }
 
+async function resolveServerlessChromium(): Promise<BrowserLaunchConfig | null> {
+  if (!isServerlessHost()) return null;
+  try {
+    const chromium = await import("@sparticuz/chromium");
+    const mod = chromium.default;
+    mod.setGraphicsMode = false;
+    const executablePath = await mod.executablePath();
+    if (!executablePath) return null;
+    return {
+      executablePath,
+      args: [...mod.args, ...DEFAULT_LAUNCH_ARGS],
+      headless: mod.headless,
+    };
+  } catch (e) {
+    console.warn("[pdf] @sparticuz/chromium unavailable", e);
+    return null;
+  }
+}
+
 async function resolveBundledChromiumExecutable(): Promise<string | null> {
   try {
     const puppeteer = await import("puppeteer");
@@ -127,6 +167,31 @@ async function resolveBundledChromiumExecutable(): Promise<string | null> {
   } catch {
     /* puppeteer not installed or Chromium not downloaded */
   }
+  return null;
+}
+
+async function resolveBrowserLaunchConfig(): Promise<BrowserLaunchConfig | null> {
+  const serverless = await resolveServerlessChromium();
+  if (serverless) return serverless;
+
+  const system = resolveSystemBrowserExecutable();
+  if (system) {
+    return {
+      executablePath: system,
+      args: DEFAULT_LAUNCH_ARGS,
+      headless: true,
+    };
+  }
+
+  const bundled = await resolveBundledChromiumExecutable();
+  if (bundled) {
+    return {
+      executablePath: bundled,
+      args: DEFAULT_LAUNCH_ARGS,
+      headless: true,
+    };
+  }
+
   return null;
 }
 
@@ -143,12 +208,6 @@ export function isPdfBrowserUnavailableError(message: string): boolean {
   );
 }
 
-async function resolveBrowserExecutableAsync(): Promise<string | null> {
-  const system = resolveSystemBrowserExecutable();
-  if (system) return system;
-  return resolveBundledChromiumExecutable();
-}
-
 export type RenderPdfOptions = {
   format?: "A4";
   landscape?: boolean;
@@ -157,8 +216,8 @@ export type RenderPdfOptions = {
 
 /** Render HTML string to PDF bytes using puppeteer-core + Chrome/Edge/Chromium. */
 export async function renderHtmlToPdf(html: string, opts: RenderPdfOptions = {}): Promise<Buffer> {
-  const executablePath = await resolveBrowserExecutableAsync();
-  if (!executablePath) {
+  const launch = await resolveBrowserLaunchConfig();
+  if (!launch) {
     throw new Error(
       "PDF generation could not find a browser. Install Chrome or Edge, run `npm install` (bundled Chromium), or set CHROME_PATH to your browser executable."
     );
@@ -166,9 +225,9 @@ export async function renderHtmlToPdf(html: string, opts: RenderPdfOptions = {})
 
   const puppeteer = await import("puppeteer-core");
   const browser = await puppeteer.default.launch({
-    executablePath,
-    headless: true,
-    args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"],
+    executablePath: launch.executablePath,
+    headless: launch.headless,
+    args: launch.args,
   });
 
   try {

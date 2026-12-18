@@ -3,6 +3,8 @@ import { regenerateTripLrPdf } from "@/lib/services/lr-document.service";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
+/** Puppeteer PDF on Vercel needs extra time (Pro: up to 300s). */
+export const maxDuration = 60;
 
 export async function POST(_req: Request, { params }: { params: { id: string } }) {
   const auth = await requireAuth();
