@@ -38,7 +38,9 @@ function portalDocumentApiAccess(method: string, pathname: string) {
   const isDocumentDelete =
     method === "DELETE" && /^\/api\/documents\/[^/]+\/?$/.test(pathname);
   const isUploadcareAuth = method === "POST" && pathname === "/api/uploads/auth";
-  return isDocumentFileDownload || isDocumentDelete || isUploadcareAuth;
+  const isStoredFileDownload =
+    method === "GET" && /^\/api\/stored-files\/[^/]+\/file\/?$/.test(pathname);
+  return isDocumentFileDownload || isDocumentDelete || isUploadcareAuth || isStoredFileDownload;
 }
 
 function apiAllowed(role: string, method: string, pathname: string) {

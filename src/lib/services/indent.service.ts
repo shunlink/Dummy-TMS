@@ -10,6 +10,7 @@ import { invalidateDashboardCache } from "../invalidate-dashboard-cache";
 import { logAudit } from "../audit";
 import type { SessionUser } from "../auth";
 import { presentDocumentAttachment } from "./document-presenter";
+import { enrichPodViewUrls } from "../stored-file-urls";
 
 function parseDateTime(
   dateStr?: string | Date | null,
@@ -84,6 +85,7 @@ export async function getIndentById(id: string) {
       createdAt: presented.createdAt.toISOString(),
     };
   });
+  flat.pods = (await enrichPodViewUrls(flat.pods)) as typeof flat.pods;
   return flat;
 }
 

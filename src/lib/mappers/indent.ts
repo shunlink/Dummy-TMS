@@ -283,8 +283,10 @@ export function mapIndentToFlat(i: IndentWithRelations) {
     pods: i.pods.map((p) => ({
       id: p.id,
       tripId: p.tripId,
-      url: p.file?.url ?? null,
-      backUrl: p.backFile?.url ?? null,
+      fileId: p.fileId,
+      backFileId: p.backFileId,
+      url: null as string | null,
+      backUrl: null as string | null,
       source: p.source,
       status: p.status,
       remarks: p.remarks,
@@ -302,8 +304,10 @@ export function mapIndentToFlat(i: IndentWithRelations) {
       previousPod: p.previousPod
         ? {
             id: p.previousPod.id,
-            url: p.previousPod.file?.url ?? null,
-            backUrl: p.previousPod.backFile?.url ?? null,
+            fileId: p.previousPod.fileId,
+            backFileId: p.previousPod.backFileId,
+            url: null as string | null,
+            backUrl: null as string | null,
             status: p.previousPod.status,
             rejectionReason: p.previousPod.rejectionReason,
             rejectedBy: p.previousPod.rejectedBy?.name ?? null,

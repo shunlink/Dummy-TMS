@@ -126,12 +126,15 @@ export const uploadcareDocumentStorage: DocumentStorageAdapter = {
     const id = fileUuid.trim();
     if (!id) throw new Error("fileUuid is required");
 
-    const info = await fileInfo({ uuid: id }, { authSchema });
+    let info = await fileInfo({ uuid: id }, { authSchema });
     if (!info.isReady) {
       throw new Error("File is still processing on Uploadcare");
     }
     if (info.datetimeRemoved) {
       throw new Error("File was removed from Uploadcare");
+    }
+    if (!info.datetimeStored) {
+      info = await storeFile({ uuid: id }, { authSchema });
     }
 
     const fileName = info.originalFilename || `${id}.bin`;
