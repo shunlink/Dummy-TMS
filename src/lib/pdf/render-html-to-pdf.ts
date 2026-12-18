@@ -159,7 +159,8 @@ async function resolveServerlessChromium(): Promise<BrowserLaunchConfig | null> 
     return {
       executablePath,
       args: [...mod.args, ...DEFAULT_LAUNCH_ARGS],
-      headless: mod.headless,
+      // Sparticuz v158+ no longer exposes `.headless`; Puppeteer 25 uses new headless mode.
+      headless: true,
     };
   } catch (e) {
     console.warn("[pdf] @sparticuz/chromium unavailable", e);
