@@ -87,8 +87,9 @@ function findMacChromeViaSpotlight(): string | null {
   return null;
 }
 
-function firstExistingPath(paths: Iterable<string>): string | null {
-  for (const p of paths) {
+function firstExistingPath(paths: readonly string[]): string | null {
+  for (let i = 0; i < paths.length; i++) {
+    const p = paths[i];
     if (p && existsSync(p)) return p;
   }
   return null;
