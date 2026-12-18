@@ -21,6 +21,16 @@ const nextConfig = {
       "puppeteer",
       "@sparticuz/chromium",
     ],
+    // @sparticuz/chromium ships brotli archives under bin/; without this, Vercel omits them → libnss3.so errors.
+    outputFileTracingIncludes: {
+      "/api/trips/[id]/lr/regenerate": ["./node_modules/@sparticuz/chromium/bin/**"],
+      "/api/trips/[id]/lr": ["./node_modules/@sparticuz/chromium/bin/**"],
+      "/api/indents/[id]/create-trip": ["./node_modules/@sparticuz/chromium/bin/**"],
+      "/api/invoices/[id]/pdf": ["./node_modules/@sparticuz/chromium/bin/**"],
+      "/api/integration/bidding/client/invoices/[invoiceId]/pdf": [
+        "./node_modules/@sparticuz/chromium/bin/**",
+      ],
+    },
   },
   webpack: (config) => {
     config.resolve.alias = {

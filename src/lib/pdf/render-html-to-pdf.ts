@@ -2,6 +2,7 @@ import "server-only";
 
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
+import path from "node:path";
 
 const SYSTEM_BROWSER_PATHS: string[] = [
   "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
@@ -140,13 +141,20 @@ function resolveSystemBrowserExecutable(): string | null {
   return findMacChromeViaSpotlight();
 }
 
+function sparticuzBinDirectory(): string | null {
+  const binDir = path.join(process.cwd(), "node_modules", "@sparticuz", "chromium", "bin");
+  return existsSync(binDir) ? binDir : null;
+}
+
 async function resolveServerlessChromium(): Promise<BrowserLaunchConfig | null> {
   if (!isServerlessHost()) return null;
   try {
     const chromium = await import("@sparticuz/chromium");
     const mod = chromium.default;
-    mod.setGraphicsMode = false;
-    const executablePath = await mod.executablePath();
+    const binDir = sparticuzBinDirectory();
+    const executablePath = binDir
+      ? await mod.executablePath(binDir)
+      : await mod.executablePath();
     if (!executablePath) return null;
     return {
       executablePath,
@@ -204,7 +212,9 @@ export function isPdfBrowserUnavailableError(message: string): boolean {
   return (
     message.includes("CHROME_PATH") ||
     message.includes("Chrome or Edge") ||
-    message.includes("could not find a browser")
+    message.includes("could not find a browser") ||
+    message.includes("libnss3.so") ||
+    message.includes("shared libraries")
   );
 }
 
