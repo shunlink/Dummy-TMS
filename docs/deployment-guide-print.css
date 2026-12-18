@@ -1,0 +1,192 @@
+/* Print styles for SHUN LINK Production Deployment Guide */
+
+@page {
+  size: A4;
+  margin: 22mm 20mm 24mm 20mm;
+}
+
+@page :first {
+  margin-top: 18mm;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  font-size: 10.5pt;
+}
+
+body {
+  font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  line-height: 1.55;
+  color: #1a1a1a;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.cover {
+  page-break-after: always;
+  padding: 8mm 0 12mm;
+  border-bottom: 3px solid #1e4d8c;
+  margin-bottom: 8mm;
+}
+
+.cover h1 {
+  font-size: 26pt;
+  color: #1e4d8c;
+  margin: 0 0 6mm;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.cover .subtitle {
+  font-size: 14pt;
+  color: #444;
+  margin: 0 0 10mm;
+  font-weight: 600;
+}
+
+.cover .meta {
+  font-size: 10pt;
+  color: #555;
+  line-height: 1.7;
+}
+
+.cover .meta strong {
+  color: #333;
+  min-width: 120px;
+  display: inline-block;
+}
+
+h1, h2, h3, h4 {
+  color: #1e4d8c;
+  page-break-after: avoid;
+  line-height: 1.25;
+}
+
+h2 {
+  font-size: 15pt;
+  margin-top: 9mm;
+  margin-bottom: 4mm;
+  padding-bottom: 2mm;
+  border-bottom: 1px solid #c5d4e8;
+}
+
+h3 {
+  font-size: 12pt;
+  margin-top: 6mm;
+  margin-bottom: 3mm;
+  color: #2a5a9e;
+}
+
+h4 {
+  font-size: 10.5pt;
+  margin-top: 4mm;
+  color: #333;
+}
+
+p {
+  margin: 0 0 3.5mm;
+  orphans: 3;
+  widows: 3;
+}
+
+ul, ol {
+  margin: 0 0 4mm;
+  padding-left: 6mm;
+}
+
+li {
+  margin-bottom: 1.5mm;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 4mm 0 6mm;
+  font-size: 9.5pt;
+  page-break-inside: avoid;
+  table-layout: fixed;
+  word-wrap: break-word;
+  overflow-wrap: anywhere;
+}
+
+thead {
+  display: table-header-group;
+}
+
+tr {
+  page-break-inside: avoid;
+}
+
+th {
+  background: #e8eef6;
+  color: #1a3a66;
+  font-weight: 600;
+  text-align: left;
+  padding: 2.5mm 3mm;
+  border: 1px solid #b8c9de;
+}
+
+td {
+  padding: 2.5mm 3mm;
+  border: 1px solid #d0d8e4;
+  vertical-align: top;
+}
+
+tbody tr:nth-child(even) {
+  background: #f7f9fc;
+}
+
+pre, code {
+  font-family: "Cascadia Mono", "Consolas", "Courier New", monospace;
+  font-size: 8.5pt;
+}
+
+pre {
+  background: #f4f6f8;
+  border: 1px solid #d8dee6;
+  border-left: 3px solid #1e4d8c;
+  padding: 4mm 5mm;
+  margin: 4mm 0;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+  overflow-wrap: anywhere;
+  page-break-inside: avoid;
+  line-height: 1.45;
+}
+
+code {
+  background: #eef1f5;
+  padding: 0.5px 4px;
+  border-radius: 2px;
+}
+
+hr {
+  border: none;
+  border-top: 1px solid #ccd6e4;
+  margin: 8mm 0;
+}
+
+blockquote {
+  margin: 4mm 0;
+  padding-left: 4mm;
+  border-left: 3px solid #1e4d8c;
+  color: #444;
+}
+
+.page-header {
+  font-size: 8pt;
+  color: #888;
+  text-align: right;
+  margin-bottom: 4mm;
+}
+
+/* Skip raw markdown horizontal rules that duplicate section breaks */
+body > hr:first-of-type {
+  display: none;
+}

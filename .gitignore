@@ -1,0 +1,47 @@
+node_modules/
+.next/
+out/
+build/
+
+# Local database
+*.db
+*.db-journal
+prisma/*.db
+prisma/*.db-journal
+
+# Uploaded documents
+public/uploads/
+
+# Local / server Compose (production compose lives only on VPS)
+docker-compose.yml
+docker-compose.override.yml
+docker.compose.yml
+
+# Env
+.env
+.env.production
+.env.staging
+.env*.local
+.env.example
+.env.production.example
+
+# Nightly / migration backups (production data)
+backups/
+*.dump
+*.dump.gpg
+*.bundle.tar.gz
+manifest-chain.jsonl
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Editor
+.vscode/
+.idea/
+tsconfig.tsbuildinfo
