@@ -143,11 +143,18 @@ export default async function AccountingReportsPage({
               pending operational journal(s) from invoices and payments.
             </p>
           )}
+          <p className="text-xs text-slate-600 mt-2">
+            Posted journals in ledger: <strong>{ledgerPrep.postedJournalCount}</strong>
+            {ledgerPrep.postedJournalCount === 0
+              ? " — open Accounting → Journals after reload; if still empty, gaps below explain what was not posted."
+              : null}
+          </p>
           {ledgerPrep.remainingGaps > 0 && (
             <p className="text-xs text-amber-800 mt-2">
-              {ledgerPrep.remainingGaps} item(s) still lack posted journals — e.g. invoice still in{" "}
-              <strong>draft</strong> (finalize/send to post revenue), or vendor freight not{" "}
-              <strong>commercially approved</strong> (expense accrual). Check Accounting → Journals.
+              {ledgerPrep.remainingGaps} item(s) still lack posted journals (finalize invoice, record vendor
+              payment as <strong>PAID</strong> in payments, or run{" "}
+              <code className="text-[11px]">npm run accounting:init</code> once on the server). See Accounting →
+              Journals and audit for <code className="text-[11px]">*_JOURNAL_FAILED</code>.
             </p>
           )}
         </CardContent>

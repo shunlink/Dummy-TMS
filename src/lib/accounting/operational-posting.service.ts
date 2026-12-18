@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "../prisma";
 import { rupeesToMinor } from "../payments/money";
 import { ensureChartOfAccounts } from "./chart-of-accounts.service";
+import { ensureAccountingPeriodCoveringDate } from "./accounting-period.service";
 import {
   buildClientInvoiceAccrualLines,
   buildClientReceiptLines,
@@ -49,6 +50,7 @@ async function postIdempotentJournal(
   if (posted) return posted;
 
   await ensureChartOfAccounts(tx);
+  await ensureAccountingPeriodCoveringDate(input.accountingDate, tx);
   const draft = await createDraftJournal(
     {
       accountingDate: input.accountingDate,

@@ -10,6 +10,7 @@ import { prisma } from "../prisma";
 import { CONTROL_ACCOUNT_CODES } from "./control-accounts";
 import { reportRangeEnd, reportRangeStart } from "./report-query";
 import { ensureChartOfAccounts } from "./chart-of-accounts.service";
+import { ensureDefaultAccountingPeriods } from "./accounting-period.service";
 
 const REPORT_DISCLAIMER =
   "Generated from posted journal entries only. Not statutory or audited financial statements. " +
@@ -18,9 +19,11 @@ const REPORT_DISCLAIMER =
 
 export type ReportsLedgerPrepareResult = {
   chartEnsured: boolean;
+  periodEnsured: boolean;
   vendorLedgerSynced: boolean;
   postingRetries: { attempted: number; succeeded: number };
   remainingGaps: number;
+  postedJournalCount: number;
 };
 
 /** Seed chart, sync vendor payment links, and retry known operational → GL gaps before reporting. */
@@ -28,6 +31,7 @@ export async function prepareReportsLedger(
   actorId?: string | null
 ): Promise<ReportsLedgerPrepareResult> {
   await ensureChartOfAccounts();
+  await ensureDefaultAccountingPeriods();
   const { syncVendorPaymentLedger } = await import("../services/vendor-payment.service");
   await syncVendorPaymentLedger();
   const { retryAllOperationalPostingGaps, findOperationalPostingGaps } = await import(
@@ -35,11 +39,14 @@ export async function prepareReportsLedger(
   );
   const postingRetries = await retryAllOperationalPostingGaps(100, actorId);
   const remainingGaps = (await findOperationalPostingGaps(50)).length;
+  const postedJournalCount = await prisma.journalEntry.count({ where: { status: "POSTED" } });
   return {
     chartEnsured: true,
+    periodEnsured: true,
     vendorLedgerSynced: true,
     postingRetries,
     remainingGaps,
+    postedJournalCount,
   };
 }
 

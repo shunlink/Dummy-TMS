@@ -11,19 +11,38 @@ function datesOverlap(aStart: Date, aEnd: Date, bStart: Date, bEnd: Date) {
 }
 
 export async function ensureDefaultAccountingPeriods(tx?: Prisma.TransactionClient) {
-  const db = tx ?? prisma;
-  const year = new Date().getFullYear();
-  const name = `FY ${year}`;
-  const startDate = new Date(Date.UTC(year, 0, 1));
-  const endDate = new Date(Date.UTC(year, 11, 31));
+  const year = new Date().getUTCFullYear();
+  return ensureAccountingPeriodCoveringDate(new Date(Date.UTC(year, 6, 1)), tx);
+}
 
+/** Create an OPEN calendar-year period that includes `accountingDate` when none exists yet. */
+export async function ensureAccountingPeriodCoveringDate(
+  accountingDate: Date,
+  tx?: Prisma.TransactionClient
+) {
+  const db = tx ?? prisma;
+  const day = startOfDay(accountingDate);
   const existing = await db.accountingPeriod.findFirst({
+    where: {
+      startDate: { lte: day },
+      endDate: { gte: day },
+    },
+    orderBy: { startDate: "desc" },
+  });
+  if (existing) return existing;
+
+  const year = day.getUTCFullYear();
+  const startDate = new Date(Date.UTC(year, 0, 1));
+  const endDate = new Date(Date.UTC(year, 11, 31, 23, 59, 59, 999));
+  const name = `FY ${year}`;
+
+  const overlapping = await db.accountingPeriod.findFirst({
     where: {
       startDate: { lte: endDate },
       endDate: { gte: startDate },
     },
   });
-  if (existing) return existing;
+  if (overlapping) return overlapping;
 
   return db.accountingPeriod.create({
     data: { name, startDate, endDate, status: "OPEN" },
@@ -40,7 +59,7 @@ export async function resolveOpenPeriodForDate(
 ): Promise<{ id: string; status: string }> {
   const db = tx ?? prisma;
   const day = startOfDay(accountingDate);
-  const period = await db.accountingPeriod.findFirst({
+  let period = await db.accountingPeriod.findFirst({
     where: {
       startDate: { lte: day },
       endDate: { gte: day },
@@ -48,7 +67,7 @@ export async function resolveOpenPeriodForDate(
     orderBy: { startDate: "desc" },
   });
   if (!period) {
-    throw new PostingValidationError("No accounting period covers this date");
+    period = await ensureAccountingPeriodCoveringDate(accountingDate, db);
   }
   if (period.status !== "OPEN") {
     throw new PostingValidationError(
