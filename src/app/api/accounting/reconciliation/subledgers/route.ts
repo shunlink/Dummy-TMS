@@ -1,6 +1,6 @@
 import { requireAuth, authorize, ok, badRequest, serverError, unauthorized } from "@/lib/api";
 import { buildSubledgerReconciliationReport } from "@/lib/accounting/subledger-reconciliation.service";
-import { parseIsoDate } from "@/lib/accounting/report-query";
+import { parseIsoDateEnd } from "@/lib/accounting/report-query";
 
 export const runtime = "nodejs";
 
@@ -13,7 +13,7 @@ export async function GET(req: Request) {
   try {
     const url = new URL(req.url);
     const asOf =
-      parseIsoDate(url.searchParams.get("asOfDate"), "asOfDate") ?? new Date();
+      parseIsoDateEnd(url.searchParams.get("asOfDate"), "asOfDate") ?? new Date();
     const report = await buildSubledgerReconciliationReport({
       asOfDate: asOf,
       currency: url.searchParams.get("currency") ?? "INR",

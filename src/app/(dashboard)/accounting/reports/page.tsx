@@ -7,8 +7,16 @@ import {
   buildProfitAndLossReport,
   buildBalanceSheetReport,
   CASH_FLOW_REPORTING_NOTE,
+  prepareReportsLedger,
 } from "@/lib/accounting/financial-reports.service";
+import {
+  parseIsoDate,
+  parseIsoDateEnd,
+  reportRangeEnd,
+  reportRangeStart,
+} from "@/lib/accounting/report-query";
 import { requirePagePermission } from "@/lib/page-auth";
+import { getSessionUser } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -46,15 +54,27 @@ export default async function AccountingReportsPage({
   searchParams: SearchParams;
 }) {
   await requirePagePermission("accounting.report.view");
+  const user = await getSessionUser();
   const defaults = defaultDates();
-  const asOfDate = new Date(searchParams.asOfDate ?? defaults.asOf);
-  const fromDate = new Date(searchParams.fromDate ?? defaults.from);
-  const toDate = new Date(searchParams.toDate ?? defaults.to);
+  const asOfInput = searchParams.asOfDate ?? defaults.asOf;
+  const fromInput = searchParams.fromDate ?? defaults.from;
+  const toInput = searchParams.toDate ?? defaults.to;
+  const asOfDate = parseIsoDateEnd(asOfInput, "asOfDate")!;
+  const fromDate = parseIsoDate(fromInput, "fromDate")!;
+  const toDate = parseIsoDateEnd(toInput, "toDate")!;
+
+  const ledgerPrep = await prepareReportsLedger(user?.id);
 
   const [trialBalance, profitLoss, balanceSheet] = await Promise.all([
-    buildTrialBalanceReport({ asOfDate }),
-    buildProfitAndLossReport({ fromDate, toDate }),
-    buildBalanceSheetReport({ asOfDate, periodStartForEarnings: fromDate }),
+    buildTrialBalanceReport({ asOfDate: reportRangeEnd(asOfDate) }),
+    buildProfitAndLossReport({
+      fromDate: reportRangeStart(fromDate),
+      toDate: reportRangeEnd(toDate),
+    }),
+    buildBalanceSheetReport({
+      asOfDate: reportRangeEnd(asOfDate),
+      periodStartForEarnings: reportRangeStart(fromDate),
+    }),
   ]);
 
   const tbRows = trialBalance.rows.map((r) => ({
@@ -117,6 +137,19 @@ export default async function AccountingReportsPage({
             </a>
           </form>
           <p className="text-xs text-slate-500 mt-3">{trialBalance.meta.disclaimer}</p>
+          {ledgerPrep.postingRetries.attempted > 0 && (
+            <p className="text-xs text-slate-600 mt-2">
+              Synced {ledgerPrep.postingRetries.succeeded} of {ledgerPrep.postingRetries.attempted}{" "}
+              pending operational journal(s) from invoices and payments.
+            </p>
+          )}
+          {ledgerPrep.remainingGaps > 0 && (
+            <p className="text-xs text-amber-800 mt-2">
+              {ledgerPrep.remainingGaps} item(s) still lack posted journals — e.g. invoice still in{" "}
+              <strong>draft</strong> (finalize/send to post revenue), or vendor freight not{" "}
+              <strong>commercially approved</strong> (expense accrual). Check Accounting → Journals.
+            </p>
+          )}
         </CardContent>
       </Card>
 

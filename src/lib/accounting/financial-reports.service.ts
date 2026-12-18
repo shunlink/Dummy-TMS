@@ -8,11 +8,40 @@ import type {
 } from "./report-types";
 import { prisma } from "../prisma";
 import { CONTROL_ACCOUNT_CODES } from "./control-accounts";
+import { reportRangeEnd, reportRangeStart } from "./report-query";
+import { ensureChartOfAccounts } from "./chart-of-accounts.service";
 
 const REPORT_DISCLAIMER =
   "Generated from posted journal entries only. Not statutory or audited financial statements. " +
   "Includes accruals and cash postings where the system has automated journal rules; " +
   "GST split, opening balances, and legacy unmigrated cash may still differ from operational subledgers.";
+
+export type ReportsLedgerPrepareResult = {
+  chartEnsured: boolean;
+  vendorLedgerSynced: boolean;
+  postingRetries: { attempted: number; succeeded: number };
+  remainingGaps: number;
+};
+
+/** Seed chart, sync vendor payment links, and retry known operational → GL gaps before reporting. */
+export async function prepareReportsLedger(
+  actorId?: string | null
+): Promise<ReportsLedgerPrepareResult> {
+  await ensureChartOfAccounts();
+  const { syncVendorPaymentLedger } = await import("../services/vendor-payment.service");
+  await syncVendorPaymentLedger();
+  const { retryAllOperationalPostingGaps, findOperationalPostingGaps } = await import(
+    "./operational-posting-recovery.service"
+  );
+  const postingRetries = await retryAllOperationalPostingGaps(100, actorId);
+  const remainingGaps = (await findOperationalPostingGaps(50)).length;
+  return {
+    chartEnsured: true,
+    vendorLedgerSynced: true,
+    postingRetries,
+    remainingGaps,
+  };
+}
 
 function buildMeta(input: {
   currency: string;
@@ -54,8 +83,9 @@ export async function buildTrialBalanceReport(input: {
   includeZeroBalances?: boolean;
 }): Promise<TrialBalanceReport> {
   const currency = input.currency ?? "INR";
+  const asOfEnd = reportRangeEnd(input.asOfDate);
   const aggregates = await aggregatePostedBalancesByAccount({
-    asOfDate: input.asOfDate,
+    asOfDate: asOfEnd,
     currency,
   });
 
@@ -93,7 +123,7 @@ export async function buildTrialBalanceReport(input: {
   const imbalanceMinor = grandTotalDebitMinor - grandTotalCreditMinor;
 
   return {
-    meta: buildMeta({ currency, asOfDate: input.asOfDate }),
+    meta: buildMeta({ currency, asOfDate: asOfEnd }),
     includeZeroBalances: Boolean(input.includeZeroBalances),
     rows,
     grandTotalDebitMinor,
@@ -109,9 +139,11 @@ export async function buildProfitAndLossReport(input: {
   currency?: string;
 }): Promise<ProfitLossReport> {
   const currency = input.currency ?? "INR";
+  const fromStart = reportRangeStart(input.fromDate);
+  const toEnd = reportRangeEnd(input.toDate);
   const aggregates = await aggregatePostedBalancesByAccount({
-    fromDate: input.fromDate,
-    toDate: input.toDate,
+    fromDate: fromStart,
+    toDate: toEnd,
     currency,
     accountTypes: ["REVENUE", "EXPENSE"],
   });
@@ -124,7 +156,7 @@ export async function buildProfitAndLossReport(input: {
   const expenseSubtotal = expenseRows.reduce((s, r) => s + r.signedBalanceMinor, 0);
 
   return {
-    meta: buildMeta({ currency, fromDate: input.fromDate, toDate: input.toDate }),
+    meta: buildMeta({ currency, fromDate: fromStart, toDate: toEnd }),
     revenue: {
       accountType: "REVENUE",
       label: sectionLabel("REVENUE"),
@@ -147,8 +179,9 @@ export async function buildBalanceSheetReport(input: {
   periodStartForEarnings?: Date;
 }): Promise<BalanceSheetReport> {
   const currency = input.currency ?? "INR";
+  const asOfEnd = reportRangeEnd(input.asOfDate);
   const aggregates = await aggregatePostedBalancesByAccount({
-    asOfDate: input.asOfDate,
+    asOfDate: asOfEnd,
     currency,
     accountTypes: ["ASSET", "LIABILITY", "EQUITY"],
   });
@@ -177,7 +210,7 @@ export async function buildBalanceSheetReport(input: {
     totalAssetsMinor - (totalLiabilitiesMinor + totalEquityMinor);
 
   return {
-    meta: buildMeta({ currency, asOfDate: input.asOfDate }),
+    meta: buildMeta({ currency, asOfDate: asOfEnd }),
     assets: {
       accountType: "ASSET",
       label: sectionLabel("ASSET"),

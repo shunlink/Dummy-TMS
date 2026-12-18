@@ -1,6 +1,6 @@
 import { requireAuth, authorize, ok, badRequest, notFound, serverError, unauthorized } from "@/lib/api";
 import { buildVendorStatement } from "@/lib/accounting/vendor-subledger.service";
-import { parseIsoDate } from "@/lib/accounting/report-query";
+import { parseIsoDate, parseIsoDateEnd } from "@/lib/accounting/report-query";
 import { subledgerLinesToCsv } from "@/lib/accounting/report-export";
 
 export const runtime = "nodejs";
@@ -16,7 +16,7 @@ export async function GET(req: Request, { params }: Params) {
   try {
     const url = new URL(req.url);
     const fromDate = parseIsoDate(url.searchParams.get("fromDate"), "fromDate") ?? undefined;
-    const toDate = parseIsoDate(url.searchParams.get("toDate"), "toDate") ?? undefined;
+    const toDate = parseIsoDateEnd(url.searchParams.get("toDate"), "toDate") ?? undefined;
     const viewParam = url.searchParams.get("view");
     const view = viewParam === "all" ? "all" : "operational";
     const statement = await buildVendorStatement({
