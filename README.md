@@ -85,11 +85,12 @@ Enum values are stored as strings for simplicity.
 - **Pluggable providers** — notifications (`console`/`whatsapp_cloud`) in `src/lib/notify.ts`;
   storage (`local`/`s3`) in `src/lib/storage.ts`
 - **LR PDF generation** — on **Create LR** (trip from indent), a 4-copy A4 lorry receipt PDF is
-  rendered with Puppeteer (`src/lib/pdf/render-html-to-pdf.ts`). Set **`CHROME_PATH`** to the full
-  path of Chrome or Edge (e.g. `C:\Program Files\Google\Chrome\Application\chrome.exe` on Windows).
-  Trip creation still succeeds if the browser is missing; ops can **Regenerate** from the trip page.
+  rendered with Puppeteer (`src/lib/pdf/render-html-to-pdf.ts`). The server auto-detects Chrome/Edge/Chromium;
+  Docker images include Chromium. Local `npm install` also downloads a headless Chromium fallback. Optional
+  **`CHROME_PATH`** overrides detection. Trip creation still succeeds if the browser is missing; ops can
+  **Regenerate** from the trip page.
 - **Client tax invoice PDF** — BuckleTrack-style bulk GST invoice (multi-LR per document) via
-  **Download PDF** on `/invoices/[id]` or `GET /api/invoices/[id]/pdf` (same `CHROME_PATH` requirement).
+  **Download PDF** on `/invoices/[id]` or `GET /api/invoices/[id]/pdf` (same headless browser setup as LR PDFs).
 - **Automated tests** — Vitest unit tests for core logic (`npm test`)
 
 ## Notifications & Processing

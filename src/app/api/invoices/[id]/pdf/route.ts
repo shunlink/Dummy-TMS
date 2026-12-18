@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth, authorize, unauthorized, notFound, serverError } from "@/lib/api";
 import { hasPermission } from "@/lib/services/permission.service";
+import { isPdfBrowserUnavailableError } from "@/lib/pdf/render-html-to-pdf";
 import { getOrCreateInvoicePdfDocument } from "@/lib/services/invoice-document.service";
 import { readStoredFileBytes } from "@/lib/services/server-document-storage.service";
 import { isInternalRole } from "@/lib/teams";
@@ -54,7 +55,7 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
     });
   } catch (e) {
     const msg = e instanceof Error ? e.message : "PDF generation failed";
-    if (msg.includes("CHROME_PATH") || msg.includes("Chrome or Edge")) {
+    if (isPdfBrowserUnavailableError(msg)) {
       return NextResponse.json({ success: false, error: msg }, { status: 503 });
     }
     return serverError(e);

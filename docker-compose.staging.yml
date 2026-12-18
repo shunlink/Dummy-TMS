@@ -76,7 +76,7 @@ services:
     environment:
       REDIS_URL: redis://redis:6379
       HOSTNAME: 0.0.0.0
-      CHROME_PATH: /usr/bin/chromium
+      CHROME_PATH: /usr/local/bin/tms-chromium
       # Runtime fallback if image was built without the NEXT_PUBLIC flag
       BIDDING_ADMIN_UI_ENABLED: ${BIDDING_ADMIN_UI_ENABLED:-true}
     volumes:

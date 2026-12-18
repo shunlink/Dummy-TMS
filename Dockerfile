@@ -41,12 +41,15 @@ RUN apk add --no-cache \
     freetype \
     harfbuzz \
     ca-certificates \
-    ttf-freefont
+    ttf-freefont \
+ && CHROME_BIN="$(command -v chromium-browser || command -v chromium)" \
+ && test -n "$CHROME_BIN" \
+ && ln -sf "$CHROME_BIN" /usr/local/bin/tms-chromium
 WORKDIR /app
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV PORT=3000
-ENV CHROME_PATH=/usr/bin/chromium
+ENV CHROME_PATH=/usr/local/bin/tms-chromium
 
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/.next ./.next

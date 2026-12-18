@@ -46,7 +46,7 @@ Docker Compose loads `.env.production` for `db`, `app`, and `worker-email`.
 | `GOOGLE_MAPS_API_KEY` | if google | Google Geocoding / Directions |
 | `HERE_API_KEY` | if here | HERE Geocoding + Routing v8 (server) |
 | `NEXT_PUBLIC_HERE_API_KEY` | if here | HERE Maps JS (browser-restricted key) |
-| `CHROME_PATH` | Docker PDFs | Set automatically in the production image (`/usr/bin/chromium`). LR/invoice PDFs use headless Chromium via `puppeteer-core`. On Windows dev, Chrome/Edge is auto-detected; optional override. |
+| `CHROME_PATH` | PDFs (optional) | Set automatically in the production image (`/usr/local/bin/tms-chromium`). LR/invoice PDFs use headless Chromium via `puppeteer-core`. Auto-detects Chrome/Edge on dev machines; `npm install` provides a bundled Chromium fallback. Override only when needed. |
 
 ## VPS code deploy (keep `docker-compose.yml` and `.env.production`)
 

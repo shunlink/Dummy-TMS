@@ -1,25 +1,18 @@
-import { readFileSync, existsSync, mkdirSync } from "node:fs";
+import { readFileSync, mkdirSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { marked } from "marked";
 import puppeteer from "puppeteer-core";
+import { resolveChromeExecutable } from "./lib/resolve-chrome-executable.mjs";
 
 const ROOT = process.cwd();
 const md = readFileSync(resolve(ROOT, "ARCHITECTURE.md"), "utf8");
 const body = marked.parse(md);
 
-const BROWSERS = [
-  process.env.CHROME_PATH,
-  "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-  "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
-  "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
-  "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
-  "/usr/bin/google-chrome",
-  "/usr/bin/chromium-browser",
-].filter(Boolean);
-
-const executablePath = BROWSERS.find((p) => existsSync(p));
+const executablePath = await resolveChromeExecutable();
 if (!executablePath) {
-  console.error("No Chrome/Edge browser found. Set CHROME_PATH env var.");
+  console.error(
+    "No Chrome/Edge/Chromium found. Install a browser, run npm install, or set CHROME_PATH."
+  );
   process.exit(1);
 }
 

@@ -15,7 +15,7 @@ const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   experimental: {
-    serverComponentsExternalPackages: ["bullmq"],
+    serverComponentsExternalPackages: ["bullmq", "puppeteer-core", "puppeteer"],
   },
   webpack: (config) => {
     config.resolve.alias = {

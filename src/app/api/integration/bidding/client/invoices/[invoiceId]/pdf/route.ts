@@ -1,3 +1,4 @@
+import { isPdfBrowserUnavailableError } from "@/lib/pdf/render-html-to-pdf";
 import { validateBiddingIntegrationRequest } from "@/lib/integration/bidding/auth";
 import { biddingCompanyIdQuerySchema } from "@/lib/integration/bidding/schemas";
 import {
@@ -47,7 +48,7 @@ export async function GET(
     });
   } catch (e) {
     const msg = e instanceof Error ? e.message : "PDF generation failed";
-    if (msg.includes("CHROME_PATH") || msg.includes("Chrome or Edge")) {
+    if (isPdfBrowserUnavailableError(msg)) {
       return Response.json({ error: msg, code: "PDF_UNAVAILABLE" }, { status: 503 });
     }
     return Response.json({ error: msg, code: "PDF_FAILED" }, { status: 500 });
