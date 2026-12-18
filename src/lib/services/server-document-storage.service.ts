@@ -2,7 +2,7 @@ import "server-only";
 
 import { prisma } from "../prisma";
 import { putObjectLocal, removeObjectLocal } from "../storage/local";
-import { getDocumentStorageAdapter } from "../storage/uploadcare";
+import { getDocumentStorageAdapter, readUploadcareFileBytes } from "../storage/uploadcare";
 import { isUploadcareConfigured } from "../storage/config";
 import { deleteDocument } from "./document.service";
 import { resolveStoredFileFetchUrl } from "../storage/uploadcare-url";
@@ -17,7 +17,7 @@ export type StoreServerDocumentInput = {
   title?: string;
   uploadedById?: string | null;
   replaceExisting?: boolean;
-  store?: "auto" | "1";
+  store?: "auto" | "1" | boolean;
 };
 
 export type StoredServerDocument = {
@@ -57,7 +57,7 @@ export async function storeServerDocument(input: StoreServerDocumentInput): Prom
       buffer: input.buffer,
       fileName: input.fileName,
       mimeType: input.mimeType,
-      store: input.store ?? "auto",
+      store: input.store ?? true,
     });
     storageProvider = "uploadcare";
     url = uploaded.cdnUrl;
@@ -106,11 +106,38 @@ export async function storeServerDocument(input: StoreServerDocumentInput): Prom
   };
 }
 
-export async function readStoredFileBytes(url: string, storageKey: string | null): Promise<Buffer> {
+export type ReadStoredFileOptions = {
+  storageProvider?: string | null;
+  fileUuid?: string | null;
+};
+
+export async function readStoredFileBytes(
+  url: string,
+  storageKey: string | null,
+  opts?: ReadStoredFileOptions
+): Promise<Buffer> {
+  const fileUuid = opts?.fileUuid?.trim() || storageKey?.trim() || null;
+  const isUploadcare =
+    opts?.storageProvider === "uploadcare" || /ucarecdn\.com|uploadcare/i.test(url);
+
+  if (isUploadcare && fileUuid && isUploadcareConfigured()) {
+    try {
+      return await readUploadcareFileBytes(fileUuid);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      if (!/failed to fetch file/i.test(msg)) {
+        throw e;
+      }
+    }
+  }
+
   const fetchUrl = resolveStoredFileFetchUrl(url, storageKey);
   if (fetchUrl.startsWith("http://") || fetchUrl.startsWith("https://")) {
     const res = await fetch(fetchUrl);
     if (!res.ok) {
+      if (fileUuid && isUploadcareConfigured()) {
+        return readUploadcareFileBytes(fileUuid);
+      }
       throw new Error(`Failed to fetch file (${res.status})`);
     }
     const ab = await res.arrayBuffer();

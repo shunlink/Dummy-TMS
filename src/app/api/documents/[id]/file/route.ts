@@ -45,7 +45,10 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
     const fileName = attachment.title ?? attachment.file.fileName ?? "document";
     const mimeType = attachment.file.mimeType ?? "application/octet-stream";
 
-    const bytes = await readStoredFileBytes(attachment.file.url, attachment.file.storageKey);
+    const bytes = await readStoredFileBytes(attachment.file.url, attachment.file.storageKey, {
+      storageProvider: attachment.file.storageProvider,
+      fileUuid: attachment.file.fileUuid,
+    });
 
     return new Response(new Uint8Array(bytes), {
       status: 200,

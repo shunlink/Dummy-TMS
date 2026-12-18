@@ -714,7 +714,7 @@ export async function generateTripLrPdf(
       title: `Lorry Receipt ${snapshot.lrNumber}`,
       uploadedById: actor?.id ?? null,
       replaceExisting: Boolean(opts?.forceRegenerate),
-      store: "auto",
+      store: true,
     });
 
     const urls = documentFileUrls(stored.attachmentId);

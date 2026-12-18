@@ -40,11 +40,20 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
     const doc = await getOrCreateInvoicePdfDocument(params.id, { uploadedById: auth.user.id });
     const file = await prisma.storedFile.findFirst({
       where: { id: doc.fileId },
-      select: { url: true, storageKey: true, fileName: true },
+      select: {
+        url: true,
+        storageKey: true,
+        fileName: true,
+        storageProvider: true,
+        fileUuid: true,
+      },
     });
     if (!file) return notFound("Invoice PDF not found");
 
-    const pdf = await readStoredFileBytes(file.url, file.storageKey);
+    const pdf = await readStoredFileBytes(file.url, file.storageKey, {
+      storageProvider: file.storageProvider,
+      fileUuid: file.fileUuid,
+    });
     const safeName = (doc.fileName ?? file.fileName ?? "invoice").replace(/[^a-zA-Z0-9._-]/g, "_");
     return new NextResponse(new Uint8Array(pdf), {
       status: 200,

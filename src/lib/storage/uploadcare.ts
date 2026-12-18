@@ -1,7 +1,12 @@
 import "server-only";
 
 import { uploadFile } from "@uploadcare/upload-client";
-import { deleteFile, fileInfo, UploadcareSimpleAuthSchema } from "@uploadcare/rest-client";
+import {
+  deleteFile,
+  fileInfo,
+  storeFile,
+  UploadcareSimpleAuthSchema,
+} from "@uploadcare/rest-client";
 import { generateSecureSignature } from "@uploadcare/signed-uploads";
 import {
   ALLOWED_DOCUMENT_EXTENSIONS,
@@ -83,18 +88,29 @@ export const uploadcareDocumentStorage: DocumentStorageAdapter = {
     const mimeType = input.mimeType.trim() || "application/octet-stream";
     assertAllowedServerUpload(fileName, mimeType, input.buffer.length);
 
+    const storeFlag = input.store === "auto" ? "auto" : true;
+
     const uploaded = await uploadFile(input.buffer, {
       publicKey,
       fileName,
       contentType: mimeType,
-      store: input.store === "1" || input.store === true ? true : "auto",
+      store: storeFlag,
       source: "tms-server",
     });
+
+    const { authSchema } = apiSettings();
+    let info = await fileInfo({ uuid: uploaded.uuid }, { authSchema });
+    if (!info.datetimeStored) {
+      info = await storeFile({ uuid: uploaded.uuid }, { authSchema });
+    }
 
     return {
       provider: "uploadcare" as const,
       fileUuid: uploaded.uuid,
-      cdnUrl: uploadcarePublicCdnUrl(uploaded.uuid, uploaded.cdnUrl),
+      cdnUrl: uploadcarePublicCdnUrl(
+        uploaded.uuid,
+        info.originalFileUrl ?? uploaded.cdnUrl ?? info.url
+      ),
       fileName,
       mimeType: uploaded.mimeType || mimeType,
       sizeBytes: input.buffer.length,
@@ -148,4 +164,49 @@ export const uploadcareDocumentStorage: DocumentStorageAdapter = {
 export function getDocumentStorageAdapter(): DocumentStorageAdapter | null {
   if (!isUploadcareConfigured()) return null;
   return uploadcareDocumentStorage;
+}
+
+const UPLOADCARE_FETCH_URL_ATTEMPTS = 3;
+const UPLOADCARE_FETCH_RETRY_MS = 400;
+
+async function sleep(ms: number) {
+  await new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Download file bytes from Uploadcare (store if needed, retry while CDN propagates). */
+export async function readUploadcareFileBytes(fileUuid: string): Promise<Buffer> {
+  const { authSchema } = apiSettings();
+  const id = fileUuid.trim();
+  if (!id) throw new Error("fileUuid is required");
+
+  let info = await fileInfo({ uuid: id }, { authSchema });
+  if (info.datetimeRemoved) {
+    throw new Error("File was removed from Uploadcare");
+  }
+  if (!info.datetimeStored) {
+    info = await storeFile({ uuid: id }, { authSchema });
+  }
+
+  const candidates = [
+    info.originalFileUrl,
+    uploadcarePublicCdnUrl(id, info.url),
+    uploadcarePublicCdnUrl(id, null),
+  ].filter((u, i, arr): u is string => Boolean(u?.trim()) && arr.indexOf(u) === i);
+
+  let lastStatus = 0;
+  for (let attempt = 0; attempt < UPLOADCARE_FETCH_URL_ATTEMPTS; attempt++) {
+    for (const fetchUrl of candidates) {
+      const res = await fetch(fetchUrl);
+      lastStatus = res.status;
+      if (res.ok) {
+        return Buffer.from(await res.arrayBuffer());
+      }
+    }
+    if (attempt < UPLOADCARE_FETCH_URL_ATTEMPTS - 1) {
+      await sleep(UPLOADCARE_FETCH_RETRY_MS);
+      info = await fileInfo({ uuid: id }, { authSchema });
+    }
+  }
+
+  throw new Error(`Failed to fetch file (${lastStatus || 404})`);
 }
